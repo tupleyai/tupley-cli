@@ -1,0 +1,239 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// These tests run the real agent programs against a scripted model on the loopback
+// interface, with an empty home directory and a dummy key. They check what no
+// hand-written transcript can: that the agent accepts a conversation that was cut,
+// and what it then sends to the model.
+//
+//	TUPLEY_TEST_CLAUDE=$(which claude) TUPLEY_TEST_CODEX=$(which codex) go test -run RealAgent ./internal/cli
+
+// The script: one round per entry, one command per call. A "+" joins commands
+// that run in one round.
+var script = [][]string{
+	{`echo 1 > one; echo 1 > one-b; echo OUT-"1"`},
+	{`echo 2 > one; mkdir d; echo 2 > d/two; echo OUT-"2"`},
+	{`rm one-b; echo 3 > three; echo OUT-"3"`, `sleep 0.3; echo 4 > four; echo OUT-"4"`},
+	{`echo 5 > one; echo OUT-"5"`},
+}
+
+type model struct {
+	mu   sync.Mutex
+	last string // body of the latest request
+}
+
+func (m *model) round(body string, r *http.Request) (n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.last = body
+	if strings.Contains(body, "NO-TOOLS") {
+		return len(script)
+	}
+	// Which outputs has it seen? The commands themselves do not contain these.
+	for i, seen := range []string{"OUT-1", "OUT-2", "OUT-4", "OUT-5"} {
+		if strings.Contains(body, seen) {
+			n = i + 1
+		}
+	}
+	return n
+}
+
+func (m *model) saw() (seen []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := 1; i <= 5; i++ {
+		if s := fmt.Sprint("OUT-", i); strings.Contains(m.last, s) {
+			seen = append(seen, s)
+		}
+	}
+	return seen
+}
+
+func events(w http.ResponseWriter, list ...obj) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, e := range list {
+		b, _ := json.Marshal(e)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e["type"], b)
+	}
+}
+
+func (m *model) claude(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	if !strings.HasSuffix(r.URL.Path, "/v1/messages") {
+		fmt.Fprint(w, `{"input_tokens":10}`)
+		return
+	}
+	var req struct {
+		Model string
+		Tools []any
+	}
+	_ = json.Unmarshal(b, &req)
+	content := []obj{{"type": "text", "text": "All done."}}
+	if len(req.Tools) > 0 {
+		if n := m.round(string(b), r); n < len(script) {
+			content = []obj{{"type": "text", "text": "Next."}}
+			for i, c := range script[n] {
+				content = append(content, obj{"type": "tool_use", "id": fmt.Sprintf("toolu_%d_%d", n, i), "name": "Bash", "input": obj{"command": c, "description": "x"}})
+			}
+		}
+	}
+	stop := "end_turn"
+	if len(content) > 1 {
+		stop = "tool_use"
+	}
+	list := []obj{{"type": "message_start", "message": obj{"id": "msg_" + fmt.Sprint(len(b)), "type": "message", "role": "assistant", "model": req.Model,
+		"content": []any{}, "stop_reason": nil, "usage": obj{"input_tokens": 1, "output_tokens": 1}}}}
+	for i, c := range content {
+		start, delta := obj{"type": "text", "text": ""}, obj{"type": "text_delta", "text": c["text"]}
+		if c["type"] == "tool_use" {
+			in, _ := json.Marshal(c["input"])
+			start = obj{"type": "tool_use", "id": c["id"], "name": c["name"], "input": obj{}}
+			delta = obj{"type": "input_json_delta", "partial_json": string(in)}
+		}
+		list = append(list, obj{"type": "content_block_start", "index": i, "content_block": start},
+			obj{"type": "content_block_delta", "index": i, "delta": delta}, obj{"type": "content_block_stop", "index": i})
+	}
+	events(w, append(list, obj{"type": "message_delta", "delta": obj{"stop_reason": stop}, "usage": obj{"output_tokens": 1}}, obj{"type": "message_stop"})...)
+}
+
+func (m *model) codex(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	if r.Method != "POST" {
+		http.NotFound(w, r)
+		return
+	}
+	item := obj{"type": "message", "id": "msg_1", "role": "assistant", "content": []any{obj{"type": "output_text", "text": "All done.", "annotations": []any{}}}}
+	if n := m.round(string(b), r); n < len(script) {
+		js := ""
+		for _, c := range script[n] {
+			q, _ := json.Marshal(c)
+			js += "text(await tools.exec_command({cmd:" + string(q) + "}));"
+		}
+		item = obj{"type": "custom_tool_call", "id": "ctc_1", "call_id": fmt.Sprintf("call_%d_%d", n, len(b)), "namespace": "functions", "name": "exec", "input": js}
+	}
+	events(w, obj{"type": "response.created", "response": obj{"id": "r"}}, obj{"type": "response.output_item.done", "output_index": 0, "item": item},
+		obj{"type": "response.completed", "response": obj{"id": "r", "usage": obj{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}})
+}
+
+func TestRealAgent(t *testing.T) {
+	for _, agent := range []string{"claude-code", "codex"} {
+		t.Run(agent, func(t *testing.T) {
+			env := map[string]string{"claude-code": "TUPLEY_TEST_CLAUDE", "codex": "TUPLEY_TEST_CODEX"}[agent]
+			program := os.Getenv(env)
+			if program == "" {
+				t.Skip("set " + env + " to the program")
+			}
+			mod := &model{}
+			handler := mod.claude
+			if agent == "codex" {
+				handler = mod.codex
+			}
+			srv := httptest.NewServer(http.HandlerFunc(handler))
+			defer srv.Close()
+
+			m := newMachine(t)
+			ws := tempDir(t)
+			m.env = []string{"CLAUDE_PROJECT_DIR=", "CLAUDE_CONFIG_DIR=" + m.home + "/.claude", "CODEX_HOME=" + m.home + "/.codex",
+				"ANTHROPIC_BASE_URL=" + srv.URL, "ANTHROPIC_API_KEY=dummy", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "FAKEKEY=dummy",
+				"HTTP_PROXY=", "HTTPS_PROXY=", "ALL_PROXY=", "http_proxy=", "https_proxy=", "all_proxy="}
+			for _, d := range []string{".claude", ".codex"} {
+				os.Mkdir(filepath.Join(m.home, d), 0o700)
+			}
+			m.ok(ws, "init", "--agent", agent)
+			start := files(t, ws)
+			run := func(prompt, resume string) {
+				t.Helper()
+				args := []string{"-p", prompt, "--model", "claude-sonnet-4-5", "--allowedTools", "Bash"}
+				if resume != "" {
+					args = append(args, "--resume", resume)
+				}
+				if agent == "codex" {
+					args = []string{"exec", "-C", ws, "--skip-git-repo-check", "-s", "danger-full-access", "-c", `approval_policy="never"`,
+						"-c", "model_provider=fake", "-c", `model_providers.fake={name="fake",base_url="` + srv.URL + `/v1",wire_api="responses",env_key="FAKEKEY"}`,
+						"--dangerously-bypass-hook-trust", "-c", `projects={"` + ws + `"={trust_level="trusted"}}`}
+					if resume != "" {
+						args = append(args, "resume", resume)
+					}
+					args = append(args, prompt)
+				}
+				cmd := exec.Command(program, args...)
+				cmd.Dir = ws
+				for _, kv := range os.Environ() {
+					if n, _, _ := strings.Cut(kv, "="); !strings.HasPrefix(n, "TUPLEY_") && !strings.HasPrefix(n, "CLAUDE") && !strings.HasPrefix(n, "ANTHROPIC") && !strings.HasPrefix(n, "CODEX") {
+						cmd.Env = append(cmd.Env, kv)
+					}
+				}
+				cmd.Env = append(append(cmd.Env, "HOME="+m.home), m.env...)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%s: %v\n%s", program, err, out)
+				}
+			}
+			run("Do the work.", "")
+			steps := rewindSteps(t, m, ws)
+			var id string
+			tools := 0
+			for _, s := range steps {
+				t.Logf("step %d %s %v %v %s", s.Step, s.Trigger, s.ToolCallIDs, s.ChangedFiles, s.SubagentID)
+				if s.Trigger == "tool" {
+					tools++
+					id = s.AgentSessionID
+				}
+			}
+			if tools < 4 || steps[len(steps)-1].Trigger != "stop" {
+				b, _ := os.ReadFile(filepath.Join(m.home, ".tupley/logs/hook.log"))
+				t.Fatalf("%d tool steps\n%s", tools, b)
+			}
+
+			// check resumes the agent and compares its memory with the files.
+			check := func(what string, want ...string) {
+				t.Helper()
+				for n, name := range map[int]string{1: "one", 2: "d/two", 3: "three", 4: "four"} {
+					_, err := os.Stat(filepath.Join(ws, name))
+					if (err == nil) != slices.Contains(want, fmt.Sprint("OUT-", n)) {
+						t.Errorf("%s: %s exists: %v", what, name, err == nil)
+					}
+				}
+				run("NO-TOOLS: what did you do?", id)
+				if got := mod.saw(); !slices.Equal(got, want) {
+					t.Errorf("%s: the model was sent the results %v, want %v", what, got, want)
+				}
+			}
+			m.ok(ws, "undo", "--yes")
+			check("undo", "OUT-1", "OUT-2", "OUT-3", "OUT-4")
+			m.ok(ws, "rewind", "3", "--yes")
+			check("rewind to the second call", "OUT-1", "OUT-2")
+			m.ok(ws, "rewind", "2", "--yes")
+			check("rewind to the first call", "OUT-1")
+			out := m.ok(ws, "rewind", "1", "--yes")
+			now := files(t, ws)
+			sameTree(t, "rewind to the start", now, start)
+			check("rewind to the start")
+			t.Log(out)
+
+			// The first of two calls that ran at the same time.
+			out = m.ok(ws, "rewind", "4", "--yes")
+			t.Log(out)
+			if agent == "claude-code" && !strings.Contains(out, "conversation at step 4") || agent == "codex" && !strings.Contains(out, "one script") {
+				t.Errorf("rewind to one of two calls says:\n%s", out)
+			}
+			run("NO-TOOLS: what did you do?", id)
+			if got := mod.saw(); agent == "claude-code" && !slices.Equal(got, []string{"OUT-1", "OUT-2", "OUT-3"}) || agent == "codex" && !slices.Equal(got, []string{"OUT-1", "OUT-2"}) {
+				t.Errorf("one of two calls: the model was sent %v", got)
+			}
+		})
+	}
+}

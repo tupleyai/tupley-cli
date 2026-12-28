@@ -1,0 +1,204 @@
+
+$ cd /tmp/demo/shop
+
+$ tupley init --agent codex
+ses_01MAXJJEWJS2QE6QT9E6ZDZJ2K is ready
+  workspace  /tmp/demo/shop
+  storage    file:///tmp/demo/home/.tupley/store
+  agent      codex
+- wrote /tmp/demo/shop/.tupley (configuration, kept out of git and checkpoints)
+- session data at file:///tmp/demo/home/.tupley/store/sessions/ses_01MAXJJEWJS2QE6QT9E6ZDZJ2K
+- created /tmp/demo/shop/.codex/hooks.json with the codex hook, which runs `/usr/local/bin/tupley save --hook` after every tool call
+- saved the workspace as it is now as step 1
+Codex skips new hooks until you trust them. Start codex in this workspace, trust the project, then open /hooks and trust the Tupley hooks. For unattended runs where you control the hook files, pass these flags to every codex command instead: --dangerously-bypass-hook-trust -c 'projects={"/tmp/demo/shop"={trust_level="trusted"}}'
+
+Everything stays on this machine, in ~/.tupley/store. It is encrypted, but the key
+is next to it (~/.tupley/store.key), so that does not protect it from someone who
+can use your account.
+
+Use your agent as usual: every tool call becomes a step. Then:
+  tupley log          list the steps
+  tupley undo         take back the last tool call, files and conversation
+  tupley rewind <n>   go back to step n
+
+$ codex exec -C /tmp/demo/shop --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled -c 'model_reasoning_effort="low"' --dangerously-bypass-hook-trust -c 'projects={"/tmp/demo/shop"={trust_level="trusted"}}' 'Do exactly this, one tool call at a time, and wait for each result before the next call: 1. create prices.py with the line PRICES = {"apple": 3, "pear": 4}; 2. create total.py that imports PRICES from prices and prints the sum of its values; 3. run this one shell command: rm README.md && perl -pi -e "s/PRICES/COSTS/g" prices.py total.py && python3 total.py > report.txt && cat report.txt. Then answer with one short sentence.'
+Warning: -c/--config for model_reasoning_effort is deprecated. Use --effort <LEVEL>.
+Reading additional input from stdin. Close stdin to start the turn.
+OpenAI Codex v0.180.0-alpha.5.1
+--------
+workdir: /tmp/demo/shop
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: low
+reasoning summaries: none
+session id: 01a2bb29-3d57-79a0-a471-749cf2940f92
+--------
+user
+Do exactly this, one tool call at a time, and wait for each result before the next call: 1. create prices.py with the line PRICES = {"apple": 3, "pear": 4}; 2. create total.py that imports PRICES from prices and prints the sum of its values; 3. run this one shell command: rm README.md && perl -pi -e "s/PRICES/COSTS/g" prices.py total.py && python3 total.py > report.txt && cat report.txt. Then answer with one short sentence.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+codex
+I’ll create each file separately, then run your command exactly as written.
+apply patch
+patch: completed
+/tmp/demo/shop/prices.py
+diff --git a/prices.py b/prices.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2c4e267471cb1a6a643cacf50f52b808d4c438c
+--- /dev/null
++++ b/prices.py
+@@ -0,0 +1 @@
++PRICES = {"apple": 3, "pear": 4}
+
+hook: PostToolUse
+hook: PostToolUse Completed
+apply patch
+patch: completed
+/tmp/demo/shop/total.py
+diff --git a/prices.py b/prices.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2c4e267471cb1a6a643cacf50f52b808d4c438c
+--- /dev/null
++++ b/prices.py
+@@ -0,0 +1 @@
++PRICES = {"apple": 3, "pear": 4}
+diff --git a/total.py b/total.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b5ab6b18c7346823cea21ec3df7b6db9fff2b4a3
+--- /dev/null
++++ b/total.py
+@@ -0,0 +1,3 @@
++from prices import PRICES
++
++print(sum(PRICES.values()))
+
+hook: PostToolUse
+hook: PostToolUse Completed
+exec
+/bin/zsh -lc 'rm README.md && perl -pi -e "s/PRICES/COSTS/g" prices.py total.py && python3 total.py > report.txt && cat report.txt' in /tmp/demo/shop
+ succeeded in 0ms:
+7
+
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+Done, and `report.txt` contains `7`.
+hook: Stop
+hook: Stop Completed
+tokens used
+3,795
+Done, and `report.txt` contains `7`.
+
+$ tupley log
+STEP  AGE  TRIGGER  TOOL         CHANGES   GIT  NOTE
+5     4s   stop     -            +0 ~0 -0  -    -
+4     7s   tool     Bash         +1 ~2 -1  -    -
+3     10s  tool     apply_patch  +1 ~0 -0  -    -
+2     13s  tool     apply_patch  +1 ~1 -0  -    -
+1     19s  manual   -            +2 ~0 -0  -    before the first call
+
+$ ls
+prices.py
+report.txt
+total.py
+
+$ cat prices.py
+COSTS = {"apple": 3, "pear": 4}
+
+$ tupley undo --yes
+rewound to step 3: 4 files changed, conversation at step 3
+  README.md, prices.py, report.txt and 1 more
+saved as step 7; to get back what you had: tupley rewind 6
+resume the agent with:
+  codex resume -C . 01a2bb29-3d57-79a0-a471-749cf2940f92
+
+$ ls
+prices.py
+README.md
+total.py
+
+$ cat prices.py total.py
+PRICES = {"apple": 3, "pear": 4}
+from prices import PRICES
+
+print(sum(PRICES.values()))
+
+$ codex exec -C /tmp/demo/shop --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled -c 'model_reasoning_effort="low"' --dangerously-bypass-hook-trust -c 'projects={"/tmp/demo/shop"={trust_level="trusted"}}' resume 01a2bb29-3d57-79a0-a471-749cf2940f92 'Answer from memory, without using tools: list every file you have created, changed or deleted so far, and say whether you have renamed the dictionary.'
+Warning: -c/--config for model_reasoning_effort is deprecated. Use --effort <LEVEL>.
+Reading additional input from stdin. Close stdin to start the turn.
+OpenAI Codex v0.180.0-alpha.5.1
+--------
+workdir: /tmp/demo/shop
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: low
+reasoning summaries: none
+session id: 01a2bb29-3d57-79a0-a471-749cf2940f92
+--------
+user
+Answer from memory, without using tools: list every file you have created, changed or deleted so far, and say whether you have renamed the dictionary.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+codex
+I created `prices.py` and `total.py`, changed or deleted no other files, and have not renamed `PRICES`.
+hook: Stop
+hook: Stop Completed
+tokens used
+5,383
+I created `prices.py` and `total.py`, changed or deleted no other files, and have not renamed `PRICES`.
+
+$ tupley rewind 2 --yes
+rewound to step 2: 1 file changed, conversation at step 2
+  total.py
+saved as step 10; to get back what you had: tupley rewind 9
+resume the agent with:
+  codex resume -C . 01a2bb29-3d57-79a0-a471-749cf2940f92
+
+$ ls
+prices.py
+README.md
+(the files are identical to those after step 2)
+
+$ codex exec -C /tmp/demo/shop --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled -c 'model_reasoning_effort="low"' --dangerously-bypass-hook-trust -c 'projects={"/tmp/demo/shop"={trust_level="trusted"}}' resume 01a2bb29-3d57-79a0-a471-749cf2940f92 'Answer from memory, without using tools: list every file you have created, changed or deleted so far, and say whether you have renamed the dictionary.'
+Warning: -c/--config for model_reasoning_effort is deprecated. Use --effort <LEVEL>.
+Reading additional input from stdin. Close stdin to start the turn.
+OpenAI Codex v0.180.0-alpha.5.1
+--------
+workdir: /tmp/demo/shop
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: low
+reasoning summaries: none
+session id: 01a2bb29-3d57-79a0-a471-749cf2940f92
+--------
+user
+Answer from memory, without using tools: list every file you have created, changed or deleted so far, and say whether you have renamed the dictionary.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+codex
+I created only `prices.py`, changed or deleted no other files, and have not renamed `PRICES`.
+hook: Stop
+hook: Stop Completed
+tokens used
+1,992
+I created only `prices.py`, changed or deleted no other files, and have not renamed `PRICES`.
+
+$ tupley log
+STEP  AGE  TRIGGER  TOOL         CHANGES   GIT  NOTE
+11    3s   stop     -            +0 ~1 -0  -    -
+10    9s   manual   -            +0 ~1 -1  -    rewound to step 2
+9     9s   manual   -            +0 ~0 -0  -    before rewind
+8     12s  stop     -            +0 ~1 -0  -    -
+7     19s  manual   -            +1 ~3 -1  -    rewound to step 3
+6     19s  manual   -            +0 ~0 -0  -    before rewind
+5     24s  stop     -            +0 ~0 -0  -    -
+4     27s  tool     Bash         +1 ~2 -1  -    -
+3     30s  tool     apply_patch  +1 ~0 -0  -    -
+2     33s  tool     apply_patch  +1 ~1 -0  -    -
+1     39s  manual   -            +2 ~0 -0  -    before the first call

@@ -1,0 +1,178 @@
+package cli
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/makloai/tupley/cli/internal/app"
+	"github.com/makloai/tupley/cli/internal/engine"
+)
+
+func (r *runner) undoCmd() *cobra.Command {
+	return r.rewindFlags(&cobra.Command{
+		Use: "undo", Short: "Take back the last tool call: files and conversation", Args: cobra.NoArgs,
+		Long: `Take back the last tool call: files and conversation.
+
+The current state is saved first, so an undo can be undone. Run it again to go
+further back. Ignored files (node_modules, .tupleyignore) and secrets such as .env
+are not touched. Effects outside this directory are not undone: pushed commits, API
+calls, database writes, running processes.`,
+	}, func([]string) (int, error) { return 0, nil })
+}
+
+func (r *runner) rewindCmd() *cobra.Command {
+	return r.rewindFlags(&cobra.Command{
+		Use: "rewind <step>", Short: "Go back to a step in place: files and conversation", Args: cobra.ExactArgs(1),
+		Long: `Go back to a step in place: files and conversation are as they were right after
+it. "tupley log" lists the steps.
+
+The current state is saved first, so a rewind can be undone. Ignored files
+(node_modules, .tupleyignore) and secrets such as .env are not touched. Effects
+outside this directory are not undone: pushed commits, API calls, database writes,
+running processes.`,
+	}, func(args []string) (int, error) {
+		n, err := strconv.Atoi(args[0])
+		if err != nil || n < 1 {
+			return 0, fmt.Errorf("%q is not a step number; see `tupley log`", args[0])
+		}
+		return n, nil
+	})
+}
+
+func (r *runner) rewindFlags(c *cobra.Command, step func([]string) (int, error)) *cobra.Command {
+	var o app.RewindOptions
+	c.Flags().BoolVar(&o.FilesOnly, "files-only", false, "leave the agent's conversation as it is")
+	c.Flags().BoolVar(&o.DryRun, "dry-run", false, "only show what would change")
+	c.Flags().BoolVarP(&o.Yes, "yes", "y", false, "do not ask")
+	c.RunE = func(c *cobra.Command, args []string) (err error) {
+		if o.Step, err = step(args); err != nil {
+			return err
+		}
+		if o.Workspace, err = r.workspace(); err != nil {
+			return err
+		}
+		if o.TupleyBin, err = tupleyBin(); err != nil {
+			return err
+		}
+		if r.json && !o.Yes && !o.DryRun {
+			return errors.New("--json needs --yes or --dry-run")
+		}
+		o.Confirm = func(p app.RewindResult) (bool, error) {
+			r.printPlan(p)
+			fmt.Fprint(r.out, "Continue? [y/N] ")
+			line, err := bufio.NewReader(r.in).ReadString('\n')
+			if err != nil && line == "" {
+				fmt.Fprintln(r.out)
+				if err == io.EOF {
+					return false, errors.New("no answer, so nothing was changed; pass --yes to skip the question")
+				}
+				return false, err
+			}
+			line = strings.ToLower(strings.TrimSpace(line))
+			return line == "y" || line == "yes", nil
+		}
+		res, err := r.app.Rewind(c.Context(), o)
+		if err != nil {
+			return err
+		}
+		if r.json {
+			return r.print(res)
+		}
+		if res.DryRun {
+			r.printPlan(res)
+			fmt.Fprintln(r.out, "dry run: nothing was changed")
+			return nil
+		}
+		what := fmt.Sprintf("conversation at step %d", res.Step)
+		switch {
+		case o.FilesOnly:
+			what = "conversation left as it is"
+		case !res.Conversation:
+			what = "no conversation"
+		case res.AgentSessionID != "" && !res.ConversationComplete:
+			what = fmt.Sprintf("conversation just before step %d", res.Step)
+		}
+		fmt.Fprintf(r.out, "rewound to step %d: %s changed, %s\n", res.Step, count(len(res.Changes), "file"), what)
+		if len(res.Changes) > 0 {
+			fmt.Fprintf(r.out, "  %s\n", changed(res.Changes, 3))
+		}
+		r.printNotes(res)
+		fmt.Fprintf(r.out, "saved as step %d; to get back what you had: tupley rewind %d\n", res.NewStep, res.SavedStep)
+		for _, cmd := range res.InstallCommands {
+			fmt.Fprintf(r.out, "the lockfiles changed; install dependencies with: %s\n", app.ShellQuote(cmd))
+		}
+		if len(res.ResumeCommand) > 0 {
+			fmt.Fprintf(r.out, "resume the agent with:\n  %s\n", app.ShellQuote(res.ResumeCommand))
+		}
+		return nil
+	}
+	return c
+}
+
+func (r *runner) printPlan(p app.RewindResult) {
+	if u := p.Undone; u != nil {
+		tool := u.ToolName
+		if tool == "" {
+			tool = u.Trigger
+		}
+		fmt.Fprintf(r.out, "undo step %d (%s, %s ago): back to step %d\n", u.Step, tool, age(time.Since(u.CreatedAt)), p.Step)
+	} else {
+		fmt.Fprintf(r.out, "back to step %d of %d\n", p.Step, p.HeadStep)
+	}
+	names := map[string]string{engine.Added: "bring back", engine.Modified: "change back", engine.Deleted: "delete"}
+	for i, c := range p.Changes {
+		if i == 20 {
+			fmt.Fprintf(r.out, "  and %d more\n", len(p.Changes)-i)
+			break
+		}
+		fmt.Fprintf(r.out, "  %-12s %s\n", names[c.Kind], c.Path)
+	}
+	if len(p.Changes) == 0 {
+		fmt.Fprintln(r.out, "  no files change")
+	}
+	if p.Conversation {
+		fmt.Fprintf(r.out, "  the %s conversation goes back too\n", p.Agent)
+	}
+	r.printNotes(p)
+}
+
+func (r *runner) printNotes(p app.RewindResult) {
+	if len(p.Kept) > 0 {
+		fmt.Fprintf(r.out, "left alone, because Tupley does not save them now: %s\n", brief(p.Kept))
+	}
+	for _, n := range p.Notes {
+		fmt.Fprintln(r.out, "note: "+n)
+	}
+}
+
+func count(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", n, what)
+}
+
+// changed names the first files. Those of .git come last: they change with every
+// commit and say little.
+func changed(changes []engine.Change, limit int) string {
+	var names, git []string
+	for _, c := range changes {
+		if strings.HasPrefix(c.Path, ".git/") {
+			git = append(git, c.Path)
+		} else {
+			names = append(names, c.Path)
+		}
+	}
+	names = append(names, git...)
+	if len(names) > limit {
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:limit], ", "), len(names)-limit)
+	}
+	return strings.Join(names, ", ")
+}

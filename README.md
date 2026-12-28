@@ -1,0 +1,418 @@
+# tupley
+
+**Undo for coding agents. Even what it did in bash.**
+
+After every tool call, `tupley` saves the agent's workspace and its conversation
+together, as one step. `tupley undo` takes back the last call: the files, whatever
+changed them, and the agent's memory of it. `tupley rewind <n>` goes back to any
+step. The same steps can be restored on another machine when a sandbox is gone.
+
+```sh
+cd your-project
+tupley init        # no account, no settings
+claude             # or codex; use it as usual
+tupley log         # one line per tool call
+tupley undo
+```
+
+It is a single static binary. It needs no root, no FUSE and no daemon. Snapshots
+are made with [Kopia](https://github.com/kopia/kopia), linked in as a Go library.
+
+## Limits
+
+- Undo covers the workspace and the conversation, nothing else. Pushed commits, API
+  calls, database writes, files elsewhere on the disk and running processes are not
+  undone.
+- Changes are saved after a tool call or when the agent stops. If you edit a file
+  yourself in between, your edit becomes part of the next step, and undoing that
+  step takes it back too. The list you confirm shows it, and the state before the
+  undo stays available as a step.
+- Ignored files and secrets are not saved, so undo does not bring them back if the
+  agent deletes or changes them.
+- In a linked git worktree, `.git` is only a pointer. Commits made there are not taken
+  back, only the files.
+- Dependencies such as `node_modules/` are not stored. They are reinstalled from
+  the lockfiles.
+- One writer per session. If another machine continues a session, saves from the
+  old one are refused.
+- File contents are encrypted. The step records under `meta/` are not: anyone who
+  can read the bucket sees file names of changed files, paths, the git branch and
+  commit, the host name and the names of skipped secret files.
+- File owners, extended attributes and hard links are not restored.
+- A file whose size, modification time and mode did not change is treated as
+  unchanged and is not read again.
+- If a file cannot be read, the save fails and names it. Ignore the file or fix
+  its permissions.
+- Old steps are never deleted, and the repository is never compacted.
+- The conversation and the files of a step match exactly, with these exceptions. In
+  each of them the conversation ends one call before the files, and `rewind` and
+  `restore` say so:
+  - The agent was killed after a tool call, before its next hook, and no later step
+    was saved. Agents write down the result of a call only after the hook. (An undo on
+    the same machine saves a step first and so has it, if the agent wrote it.)
+  - Codex ran several commands in one script and got one result for all of them. Only
+    the last of them has an exact conversation.
+  - The call was made inside a subagent. The main conversation has only the
+    subagent's final answer.
+- OpenCode conversations cannot be taken back in place: `undo` and `rewind` change only
+  the files and say so.
+- Codex keeps a session in one file per session ID, whatever the workspace. When you
+  restore a step or a fork on a machine that has the same Codex session, its file is
+  replaced, also for a workspace that still uses it. Use another machine or another
+  `CODEX_HOME` to keep both.
+- For Codex, each save opens every session file below `~/.codex/sessions` to find
+  the ones of this workspace. Only those are saved.
+- The login of an agent is never saved. Sign in on the new
+  machine.
+- A workspace path with decomposed Unicode characters is refused for Claude Code,
+  and very long paths can make sessions of subdirectories impossible to restore
+  elsewhere. The command then says so and changes nothing.
+
+## Build
+
+Needs Go 1.27 or later.
+
+```sh
+make build     # bin/tupley
+make cross     # bin/tupley-{linux,darwin}-{amd64,arm64}, without CGO
+make test
+make lint
+```
+
+`make build VERSION=v0.2.1` sets the version.
+
+## Quick start
+
+`tupley init` without flags keeps everything on this machine, in `~/.tupley/store`,
+and installs the hook of every supported agent it finds (Claude Code and Codex). It
+also saves the workspace as it is now, as step 1, so that the first tool call can be
+undone. If you have stored a Tupley Cloud key with `tupley login`, `init` uses the
+cloud instead; `--dir ~/.tupley/store` still picks the local store.
+
+The local store is encrypted, but its key is next to it, in `~/.tupley/store.key`
+(mode 0600). That protects nothing against someone who can use your account.
+`TUPLEY_PASSPHRASE` is not used for this store. If you delete the key, the steps
+cannot be read any more.
+
+To continue on another machine, use a bucket or Tupley Cloud (`tupley init --cloud`):
+
+```sh
+export TUPLEY_PASSPHRASE='a long random passphrase'
+
+cd /workspace
+tupley init --bucket s3://my-bucket/tupley     # prints the session ID
+tupley save
+
+# on another machine, with the same passphrase
+tupley restore ses_01... --bucket s3://my-bucket/tupley --workspace /workspace
+```
+
+`--dir /path` stores in a local directory. For another S3-compatible service, add
+`--endpoint https://host` and, if needed, `--region`.
+
+### The passphrase
+
+This is about `--bucket` and `--dir`. Set `TUPLEY_PASSPHRASE` in the environment of every sandbox. Without it, `init`
+generates a passphrase, prints it once and stores it in
+`<workspace>/.tupley/config.json` (mode 0600). **Keep a copy outside the
+sandbox.** If the sandbox is lost and you have no copy, the checkpoints cannot be
+read by anyone. When both exist, the variable wins.
+
+`.tupley/` is never part of a checkpoint, and `init` writes `.tupley/.gitignore`
+so that git ignores it too.
+
+## Commands
+
+All commands accept `--json` and `--workspace DIR`. The default workspace is the
+nearest directory with a `.tupley/config.json`, else the git root, else the
+current directory. For `restore` it is always the current directory.
+
+| Command | What it does |
+| --- | --- |
+| `tupley init` | Connects the workspace to a new session, or to an existing one with `--session ID`. |
+| `tupley undo` | Takes back the last tool call, in place: files and conversation. |
+| `tupley rewind <step>` | Goes back to a step, in place. |
+| `tupley save` | Saves a step. |
+| `tupley restore <id> [--step N]` | Restores the latest step, or step N. |
+| `tupley log [id]` | Lists steps, newest first (`--limit N`, default 50). |
+| `tupley diff <id> <a> <b>` | Lists workspace files that differ between two steps. |
+| `tupley fork <id> [--step N]` | Copies one step into a new, independent session. |
+| `tupley sessions` | Lists the sessions in the configured storage. |
+| `tupley status` | Shows the configuration, the session, and whether this workspace still owns it. |
+| `tupley doctor` | Checks configuration, credentials and write access. |
+| `tupley hooks install\|uninstall` | Adds or removes the agent hook. |
+| `tupley login --token tup_...` | Stores a Tupley Cloud API key. |
+| `tupley version` | Prints the version. |
+
+### init
+
+`init` detects the agent, or takes `--agent NAME` (`claude-code`, `codex`,
+`opencode` or `generic`), and installs a hook that saves after every tool call and
+when the agent stops. It prints which files it changed. Without `--agent`, the hooks
+of Claude Code and Codex are both installed if both agents are on this machine, and
+each step belongs to the agent whose hook made it. With `--agent`, only that one is.
+`--no-hooks` leaves the agent's
+configuration alone; `tupley hooks install` adds the hook later. The `generic`
+agent has no hooks.
+
+| Agent | Hook | Session files |
+| --- | --- | --- |
+| `claude-code` | `.claude/settings.local.json` | this workspace's directories below `~/.claude/projects`, and the file history and tasks of those sessions |
+| `codex` | `.codex/hooks.json`; Codex runs it only once you trust it, see below | this workspace's rollout files below `~/.codex/sessions` |
+| `opencode` | the plugin `.opencode/plugins/tupley.js` | an export of the session, made by the plugin |
+
+Logins, API keys and sessions of other workspaces are never saved. A conversation
+can contain secrets that a tool printed; those are saved with it, encrypted.
+
+Codex ignores new hooks until you trust the project and, with `/hooks`, the hook
+itself. For unattended runs, pass this to every `codex` command. It changes nothing
+in `~/.codex`:
+
+```sh
+codex exec --dangerously-bypass-hook-trust \
+  -c 'projects={"/absolute/workspace"={trust_level="trusted"}}' ...
+```
+
+Use it only if you control the hook files of that project. Both flags are needed.
+Codex 0.180 silently ignores the form `-c 'projects."/path".trust_level="trusted"'`.
+`init` and `restore` print the flags with the right path. After a restore to
+another path, the new path has to be trusted.
+
+To add or remove the hook later, use `tupley hooks install` and
+`tupley hooks uninstall`. `install --agent NAME` adds the hook of another agent;
+`uninstall` without `--agent` removes all of them.
+
+`--state-path name=/absolute/path` also saves a file or directory outside the
+workspace, on every save. It can be repeated.
+
+### undo and rewind
+
+```sh
+tupley undo                 # the state before the last tool call
+tupley rewind 12            # as it was right after step 12
+tupley rewind 12 --dry-run  # only list what would change
+```
+
+- Quit the agent first. It holds the conversation in memory and would write over what
+  was put back. If Claude Code or Codex runs in this workspace, the command refuses.
+  It cannot see a desktop app that works on several projects from one process.
+- It lists the files and asks. `--yes` does not ask. `--files-only` changes the files,
+  leaves the conversation as it is, and also works while the agent runs.
+- The current state is saved first, as a step marked "before rewind". If that fails,
+  nothing is changed. The result is saved as another step, so nothing is ever removed
+  from the history, and `tupley rewind <that step>` brings everything back. The
+  command prints the number.
+- Another `tupley undo` goes one step further back.
+- Ignored files and skipped secrets are not touched. A file that the older step has,
+  but that is ignored now, is left alone and named.
+- Only the conversation that made the step goes back. Others in the same workspace
+  stay as they are, and you are told about them.
+- Paths saved with `--state-path` go back too, except with `--files-only`.
+- Files that are written get the current time, so that build tools notice them.
+
+### save
+
+```sh
+tupley save                         # wait until the step is stored
+tupley save --async                 # return at once, save in the background
+echo '{"toolName":"Bash"}' | tupley save --hook
+```
+
+`--hook` is for agents. It reads the hook payload on stdin, prints nothing and
+always exits with 0. Failures are written to `~/.tupley/logs/hook.log`.
+
+A hook waits up to 0.3 seconds after a tool call, and up to 2 seconds after the
+agent stopped, for Claude Code or Codex to finish writing the conversation.
+
+Hook calls that arrive while a save is running do not queue up one by one. They
+are merged into exactly one follow-up save. That step has `"coalesced": N`, the
+number of calls it stands for; a step made by a single call has `"coalesced": 1`.
+
+### restore
+
+```sh
+tupley restore ses_01... --step 12 --install
+```
+
+- A directory that is not empty is refused. `--force` restores over it and
+  deletes files that the checkpoint does not have. Ignored files and skipped
+  secrets are left alone.
+- `--install` runs the installer that matches the lockfiles (`npm ci`,
+  `pnpm install --frozen-lockfile`, `uv sync` and so on). Without it, the command
+  is only printed.
+- `--print-resume` prints only the command that resumes the agent.
+- `--state-path name=/absolute/path` puts a saved state path somewhere else.
+- The agent hook is installed again if the session had it; `--no-hooks` prevents
+  that.
+
+After a restore, this machine owns the session and can keep saving to it.
+Restoring step 12 of 40 and saving makes step 41.
+
+## What is saved
+
+Everything in the workspace, `.git/` included, except:
+
+- `node_modules/`, `.venv/`, `venv/`, `__pycache__/`, `.cache/`, `.next/cache/`,
+  `target/`, `.gradle/`, `.terraform/`, `*.pyc`, `.DS_Store`;
+- secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`,
+  `id_ecdsa*`, `.npmrc`, `.netrc` and `.pypirc`, but not `.env.example`,
+  `.env.sample`, `.env.template` and `*.pub`. The names of skipped files are listed
+  in the step record. `--include-secrets` saves them;
+- `.tupley/`, always.
+
+Add rules in a `.tupleyignore` file, which uses gitignore syntax. `!node_modules/`
+turns a default off. The secret patterns can only be turned off with
+`--include-secrets`.
+
+## Configuration
+
+`<workspace>/.tupley/config.json` holds the settings `init` wrote.
+`~/.tupley/config.json` holds the API key and may hold a default `root`. Both have
+mode 0600.
+
+The storage root is the first of: a flag, `TUPLEY_ROOT`, the workspace
+configuration, the global configuration, Tupley Cloud if there is an API key, the
+local store `~/.tupley/store`.
+
+For Tupley Cloud, the credentials for saving are kept in `~/.tupley/credentials` (mode
+0600) until five minutes before they expire, so that not every hook has to ask for
+them. If a save fails, `tupley status` and `tupley doctor` show why until a save works
+again. When the limit of a plan is reached, the agent and `restore` keep working and
+only saving stops.
+
+| Variable | Meaning |
+| --- | --- |
+| `TUPLEY_ROOT` | `s3://bucket/prefix`, `file:///path` or `cloud` |
+| `TUPLEY_SESSION` | Session ID. With `TUPLEY_ROOT`, no `init` is needed. |
+| `TUPLEY_PASSPHRASE` | Repository passphrase, for your own bucket |
+| `TUPLEY_TOKEN` | Tupley Cloud API key |
+| `TUPLEY_API` | Tupley Cloud base URL, default `https://api.tupley.ai` |
+
+For your own bucket, credentials come from the standard AWS chain
+(`AWS_ACCESS_KEY_ID`, `AWS_PROFILE`, instance roles and so on), and
+`AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL` are respected. Tupley needs
+`s3:GetObject`, `s3:PutObject` and `s3:ListBucket` on the prefix. It never deletes
+objects. The service must support conditional writes (`If-Match` and
+`If-None-Match` on PUT), which keep two writers from overwriting each other.
+
+### Requests
+
+On S3, a save sends five objects: data, metadata, index, step record and head. It
+reads nothing, because `~/.tupley/cache` remembers what this machine wrote last. If
+another machine has written since, the conditional write of the step record or the
+head fails, and the save starts again from what is in the bucket. The head is always
+written last, so an interrupted save leaves the previous step intact.
+
+The cache holds encrypted blobs and step records, and up to 256 MB of metadata per
+session. You can delete it at any time; the next save is then slower.
+
+Measured from a laptop with a round trip of about 200 ms to the bucket, with 300
+small files. "Before" is the same program with Kopia's own S3 backend.
+
+| | Requests before | after | Time before | after |
+| --- | --- | --- | --- | --- |
+| `init` | 20 | 3 | 7.4-8.2 s | 0.6-1.4 s |
+| save, one file changed | 24 | 5 | 5.8-8.2 s | 1.1-2.4 s |
+| save, nothing changed | 23 | 4 | 5.9-6.6 s | 1.0-1.4 s |
+| `log`, same machine | 6 | 1 | 1.5-1.7 s | 0.5-1.2 s |
+| `restore`, new machine | 324 | 17 | 15-16 s | 3.7-5.3 s |
+
+An incremental save took the same time at step 400 as at step 1 on a local test
+server. In Tupley Cloud, each save also makes one API request, and one more when the
+credentials have to be renewed. The numbers for `init` are without the first step
+that `init` saves since v0.2; that is one more save.
+
+A hook call on a workspace of 300 small files with the local store takes about 140 ms
+on an M-series Mac, the same as in v0.1: finishing a step's conversation costs nothing
+when saving, because it is worked out when you go back. `TUPLEY_TRACE=1`
+prints every S3 request.
+
+## Adding an agent
+
+The adapters are in [`internal/agent`](internal/agent), with the source of every
+fact in [`SOURCES.md`](internal/agent/SOURCES.md). Add a new one to `All` there, in
+detection order; [`internal/bridge`](internal/bridge) connects them to the commands.
+An adapter says where the agent keeps its session files, where they belong
+on another machine, how to install the hook, how to read its payload, and how to
+resume. The `generic` adapter is built in and handles only the workspace and
+`--state-path`.
+
+## What is tested
+
+Automated, with `make test`, always with the real `tupley` binary for the commands:
+
+- `init` without flags, undo, undo again, undo of an undo, rewind, `--dry-run`,
+  `--files-only`, answers other than yes, and a running agent, with made-up Claude Code
+  and Codex transcripts written in the real order: files that were added, changed,
+  deleted, replaced by another type or made executable come back exactly; ignored files
+  and `.env` stay; a git commit and branch made by the agent are taken back;
+- the conversation of every step ends exactly after its call, after undo, rewind,
+  restore and fork, and the message when it cannot;
+- save, wipe, restore, fork and diff, byte for byte, on a local directory and on an
+  in-memory S3 server that refuses deletes, both with 403 and with 404 for missing
+  keys; also by hand on Amazon S3;
+- for each of the three agents: hook payload, loss of the machine, and restore into
+  another path and home, with made-up session files in the agent's format;
+- failed uploads, crashes, competing writers, and a lost or damaged cache;
+- Tupley Cloud against a fake API, including renewal and caching of credentials and
+  the answer 402 `plan_limit`.
+
+Automated, but only with the programs at hand; run on 2026-12-27 with Claude Code 2.1.217
+and Codex CLI 0.180.0-alpha.5.1, both against **a scripted server in place of the
+model**: a session of five commands, two of them in parallel, then undo and rewind to
+each step and a resume. Each time the agent sent the server exactly the results that
+match the files. Also undo on sessions written by v0.1.1.
+
+```sh
+TUPLEY_TEST_CLAUDE=$(which claude) TUPLEY_TEST_CODEX=$(which codex) \
+TUPLEY_TEST_OLD_BINARY=/path/to/tupley-v0.1.1 go test ./internal/cli
+```
+
+By hand on 2026-12-27, with the real Codex CLI 0.180.0-alpha.5.1 and its default model,
+on one Mac: [`codex-undo.sh`](testdata/real-run/codex-undo.sh) made three tool calls, the
+last a shell command that changed four files, then `tupley undo`, a resume,
+`tupley rewind 2` and another resume. Both times the model described exactly the files
+that were there. The output is in [`codex-undo.txt`](testdata/real-run/codex-undo.txt).
+A wrapper kept `tupley` from reading other sessions on the machine.
+
+By hand with v0.1.1, with the real Codex CLI 0.180.0-alpha.5.1 and its default model, on one Mac:
+[`codex.sh`](testdata/real-run/codex.sh) made a session with four tool calls, deleted
+the workspace and the session file, restored both under another path and resumed with
+`codex exec resume`; then the same from an earlier step. The output is in
+[`codex.txt`](testdata/real-run/codex.txt). Hooks fired after each call and at the
+end. In that run a wrapper around `tupley` kept it from reading the other sessions on
+the machine. Resuming in a Codex home that had never seen the session was tested only
+with a scripted server in place of the model.
+
+By hand, with the real Claude Code 2.1.217 program but **a scripted server in place
+of the model**: hooks after each tool call and at the end, restore into another
+path, and `claude -p --resume` from the last and from earlier steps, which sent the
+earlier conversation to the server.
+
+Never run:
+
+- a session with the real Claude model;
+- interactive Codex, its `/hooks` trust dialog, and Codex sessions with subagents;
+- undo in a workspace of the Claude or Codex desktop app;
+- v0.2 against the live Tupley Cloud;
+- OpenCode itself. Its adapter follows the documentation and source;
+- hosted sandboxes, and Linux beyond compiling for it.
+
+By hand against the live Tupley Cloud (api.tupley.ai) on 2026-12-27, with the
+released v0.1.1 binary installed by `install.sh`: init, three saves, restore of the
+last and of an earlier step, and a check that one session's credentials cannot
+list, read or write another session's prefix or delete anything.
+
+`make test` runs everything offline, including an end-to-end test against an
+in-memory S3 server. To run that test against a real bucket as well:
+
+```sh
+TUPLEY_TEST_S3_ROOT=s3://bucket/prefix go test ./internal/cli -run TestEndToEnd
+```
+
+It writes below a new `e2e-<time>` prefix and does not clean up.
+`TUPLEY_TEST_S3_REGION` and `TUPLEY_TEST_S3_ENDPOINT` are optional.
+
+## Licence
+
+Apache-2.0, see [`LICENSE`](../LICENSE).
