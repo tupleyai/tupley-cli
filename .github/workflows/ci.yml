@@ -34,3 +34,7 @@ jobs:
           go-version-file: go.mod
       - run: make linux-amd64
       - run: testdata/sandbox/run-docker.sh bin/tupley-linux-amd64
+      - name: The same with the released binary, as install.sh delivers it
+        run: |
+          curl -fsSL https://tupley.ai/install.sh | TUPLEY_INSTALL_DIR="$PWD/released" sh
+          testdata/sandbox/run-docker.sh released/tupley

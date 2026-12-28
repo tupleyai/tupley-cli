@@ -405,6 +405,15 @@ Automated, with `make test`, always with the real `tupley` binary for the comman
 - Tupley Cloud against a fake API, including renewal and caching of credentials and
   the answer 402 `plan_limit`.
 
+On Linux (x86-64) and macOS, on every change, in [CI](.github/workflows/ci.yml): `make test`
+as above, and [`testdata/sandbox`](testdata/sandbox): in a Debian container, as an
+ordinary user, a project gets three steps, the last a shell command that changes four
+files; then `undo`, `rewind 1` and `rewind 3`, each compared file by file. The container
+is thrown away, and an Alpine container restores the last step and step 1 from the store
+alone and saves again to the same session. The agent there is a script that makes the
+hook call of Claude Code and Codex. It runs with the binary built from the source and
+with the released one that `install.sh` delivers.
+
 Automated, but only with the programs at hand; run on 2026-12-27 with Claude Code 2.1.217
 and Codex CLI 0.180.0-alpha.5.1, both against **a scripted server in place of the
 model**: a session of five commands, two of them in parallel, then undo and rewind to
@@ -444,7 +453,8 @@ Never run:
 - undo in a workspace of the Claude or Codex desktop app;
 - v0.2 against the live Tupley Cloud;
 - OpenCode itself. Its adapter follows the documentation and source;
-- hosted sandboxes, and Linux beyond compiling for it.
+- a hosted sandbox provider, and Linux on arm64 beyond compiling for it;
+- the real agents on Linux. The runs with Claude Code and Codex above were on macOS.
 
 By hand against the live Tupley Cloud (api.tupley.ai) on 2026-12-27, with the
 released v0.1.1 binary installed by `install.sh`: init, three saves, restore of the
