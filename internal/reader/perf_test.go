@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/makloai/tupley/cli/internal/engine"
-	"github.com/makloai/tupley/cli/internal/meta"
-	"github.com/makloai/tupley/cli/internal/s3test"
+	"github.com/tupleyai/tupley-cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/s3test"
 )
 
 // TestPerformance prints timings against S3 with a delay on every request:

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/makloai/tupley/cli/internal/meta"
-	"github.com/makloai/tupley/cli/internal/s3test"
+	"github.com/tupleyai/tupley-cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/s3test"
 )
 
 const testToken = "tup_test_0123456789"

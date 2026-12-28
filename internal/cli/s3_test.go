@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/makloai/tupley/cli/internal/s3test"
+	"github.com/tupleyai/tupley-cli/internal/s3test"
 )
 
 var kindPattern = regexp.MustCompile(`^(\S+) .*/ses_\w+/(repo/(?:kopia\.\w+|x|p|q)|meta/\w+|repo/)`)

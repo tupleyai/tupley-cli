@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/makloai/tupley/cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/meta"
 )
 
 // noAgentEnv keeps the agents' own variables from moving their directories.

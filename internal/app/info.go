@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/makloai/tupley/cli/internal/cloud"
-	"github.com/makloai/tupley/cli/internal/config"
-	"github.com/makloai/tupley/cli/internal/engine"
-	"github.com/makloai/tupley/cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/cloud"
+	"github.com/tupleyai/tupley-cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/meta"
 )
 
 // parallel runs fn(0..n-1), at most 16 at a time, and joins the errors.

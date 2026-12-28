@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/makloai/tupley/cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/meta"
 )
 
 // The session files below are made up, but have the names, places and record

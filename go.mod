@@ -1,4 +1,4 @@
-module github.com/makloai/tupley/cli
+module github.com/tupleyai/tupley-cli
 
 go 1.27.5
 

@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/makloai/tupley/cli/internal/app"
-	"github.com/makloai/tupley/cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/app"
+	"github.com/tupleyai/tupley-cli/internal/engine"
 )
 
 func (r *runner) undoCmd() *cobra.Command {

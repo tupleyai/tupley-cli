@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/makloai/tupley/cli/internal/cloud"
-	"github.com/makloai/tupley/cli/internal/config"
-	"github.com/makloai/tupley/cli/internal/engine"
-	"github.com/makloai/tupley/cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/cloud"
+	"github.com/tupleyai/tupley-cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/meta"
 )
 
 // InitOptions are the flags of `tupley init`.

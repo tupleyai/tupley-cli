@@ -15,9 +15,9 @@ import (
 	"path"
 	"strings"
 
-	"github.com/makloai/tupley/cli/internal/agent"
-	"github.com/makloai/tupley/cli/internal/engine"
-	"github.com/makloai/tupley/cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/agent"
+	"github.com/tupleyai/tupley-cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/meta"
 )
 
 // FinalSource is a second snapshot of the agent state in step 1 of a fork: that

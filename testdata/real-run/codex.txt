@@ -1,22 +1,22 @@
 # Recorded on 2026-12-27 with codex.sh. The home directory is shown as ~; nothing else is changed.
 
-$ cd /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first
+$ cd /tmp/it-codex/real1/first
 
-$ tupley init --agent codex --dir /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/store
+$ tupley init --agent codex --dir /tmp/it-codex/real1/store
 ses_01MAVZ88G14YWKP6DBGSB3BBE2 is ready
-  workspace  /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first
-  storage    file:///private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/store
+  workspace  /tmp/it-codex/real1/first
+  storage    file:///tmp/it-codex/real1/store
   agent      codex
-- wrote /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first/.tupley (configuration, kept out of git and checkpoints)
-- session data at file:///private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/store/sessions/ses_01MAVZ88G14YWKP6DBGSB3BBE2
-- created /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first/.codex/hooks.json with the codex hook, which runs `~/Downloads/dev/tupley/cli/bin/tupley save --hook` after every tool call
-Codex skips new hooks until you trust them. Start codex in this workspace, trust the project, then open /hooks and trust the Tupley hooks. For unattended runs where you control the hook files, pass these flags to every codex command instead: --dangerously-bypass-hook-trust -c 'projects={"/private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first"={trust_level="trusted"}}'
+- wrote /tmp/it-codex/real1/first/.tupley (configuration, kept out of git and checkpoints)
+- session data at file:///tmp/it-codex/real1/store/sessions/ses_01MAVZ88G14YWKP6DBGSB3BBE2
+- created /tmp/it-codex/real1/first/.codex/hooks.json with the codex hook, which runs `~/Downloads/dev/tupley/cli/bin/tupley save --hook` after every tool call
+Codex skips new hooks until you trust them. Start codex in this workspace, trust the project, then open /hooks and trust the Tupley hooks. For unattended runs where you control the hook files, pass these flags to every codex command instead: --dangerously-bypass-hook-trust -c 'projects={"/tmp/it-codex/real1/first"={trust_level="trusted"}}'
 
-$ codex exec -C /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled --dangerously-bypass-hook-trust -c 'projects={"/private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first"={trust_level="trusted"}}' 'Do exactly this, one tool call at a time: 1. create util.py with a function greet(name) that returns "hello " + name; 2. create hello.py that prints greet("world"); 3. run python3 hello.py; 4. append a line saying "Run hello.py" to README.md. Then answer with one short sentence.'
+$ codex exec -C /tmp/it-codex/real1/first --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled --dangerously-bypass-hook-trust -c 'projects={"/tmp/it-codex/real1/first"={trust_level="trusted"}}' 'Do exactly this, one tool call at a time: 1. create util.py with a function greet(name) that returns "hello " + name; 2. create hello.py that prints greet("world"); 3. run python3 hello.py; 4. append a line saying "Run hello.py" to README.md. Then answer with one short sentence.'
 Reading additional input from stdin. Close stdin to start the turn.
 OpenAI Codex v0.180.0-alpha.5.1
 --------
-workdir: /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first
+workdir: /tmp/it-codex/real1/first
 model: gpt-6.3-astra
 provider: openai
 approval: never
@@ -32,17 +32,17 @@ warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run wit
 codex
 I’ll run the four steps in order, one tool call at a time.
 exec
-/bin/zsh -lc "printf 'def greet(name):\\n    return \"hello \" + name\\n' > util.py" in /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first
+/bin/zsh -lc "printf 'def greet(name):\\n    return \"hello \" + name\\n' > util.py" in /tmp/it-codex/real1/first
  succeeded in 0ms:
 hook: PostToolUse
 hook: PostToolUse Completed
 exec
-/bin/zsh -lc "printf 'from util import greet\\n\\nprint(greet(\"world\"))\\n' > hello.py" in /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first
+/bin/zsh -lc "printf 'from util import greet\\n\\nprint(greet(\"world\"))\\n' > hello.py" in /tmp/it-codex/real1/first
  succeeded in 0ms:
 hook: PostToolUse
 hook: PostToolUse Completed
 exec
-/bin/zsh -lc 'python3 hello.py' in /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first
+/bin/zsh -lc 'python3 hello.py' in /tmp/it-codex/real1/first
  succeeded in 0ms:
 hello world
 
@@ -50,7 +50,7 @@ hook: PostToolUse
 hook: PostToolUse Completed
 exec
 /bin/zsh -lc 'if [[ -s README.md && -n "$(tail -c 1 README.md)" ]]; then printf '"'\\n'; fi >> README.md
-printf 'Run hello.py\\n' >> README.md" in /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first
+printf 'Run hello.py\\n' >> README.md" in /tmp/it-codex/real1/first
  succeeded in 0ms:
 hook: PostToolUse
 hook: PostToolUse Completed
@@ -72,24 +72,24 @@ STEP  TIME                 TRIGGER  TOOL  CHANGES   UPLOADED  GIT
 
 $ rm ~/.codex/sessions/2026/12/27/rollout-2026-12-27T06-42-40-01a2b7f4-2330-7981-bc01-389c690c0456.jsonl
 
-$ rm -rf /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first
+$ rm -rf /tmp/it-codex/real1/first
 
-$ tupley restore ses_01MAVZ88G14YWKP6DBGSB3BBE2 --dir /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/store --workspace /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/second
-restored ses_01MAVZ88G14YWKP6DBGSB3BBE2 step 5 into /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/second
+$ tupley restore ses_01MAVZ88G14YWKP6DBGSB3BBE2 --dir /tmp/it-codex/real1/store --workspace /tmp/it-codex/real1/second
+restored ses_01MAVZ88G14YWKP6DBGSB3BBE2 step 5 into /tmp/it-codex/real1/second
   state codex-session.2026.12.27.rollout-2026-12-27T06-42-40-01a2b7f4-2330-7981-bc01-389c690c0456.jsonl -> ~/.codex/sessions/2026/12/27/rollout-2026-12-27T06-42-40-01a2b7f4-2330-7981-bc01-389c690c0456.jsonl
 installed the codex hook
-Codex skips new hooks until you trust them. Start codex in this workspace, trust the project, then open /hooks and trust the Tupley hooks. For unattended runs where you control the hook files, pass these flags to every codex command instead: --dangerously-bypass-hook-trust -c 'projects={"/private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/second"={trust_level="trusted"}}'
+Codex skips new hooks until you trust them. Start codex in this workspace, trust the project, then open /hooks and trust the Tupley hooks. For unattended runs where you control the hook files, pass these flags to every codex command instead: --dangerously-bypass-hook-trust -c 'projects={"/tmp/it-codex/real1/second"={trust_level="trusted"}}'
 resume the agent with:
-  cd /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/second && codex resume -C . 01a2b7f4-2330-7981-bc01-389c690c0456
+  cd /tmp/it-codex/real1/second && codex resume -C . 01a2b7f4-2330-7981-bc01-389c690c0456
 (records only in the lost conversation:)
   task_complete
 (the restored files are identical)
 
-$ codex exec -C /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/second --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled --dangerously-bypass-hook-trust -c 'projects={"/private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/second"={trust_level="trusted"}}' resume 01a2b7f4-2330-7981-bc01-389c690c0456 'What did you change, and in which files? Answer from memory, without using tools.'
+$ codex exec -C /tmp/it-codex/real1/second --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled --dangerously-bypass-hook-trust -c 'projects={"/tmp/it-codex/real1/second"={trust_level="trusted"}}' resume 01a2b7f4-2330-7981-bc01-389c690c0456 'What did you change, and in which files? Answer from memory, without using tools.'
 Reading additional input from stdin. Close stdin to start the turn.
 OpenAI Codex v0.180.0-alpha.5.1
 --------
-workdir: /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/second
+workdir: /tmp/it-codex/real1/second
 model: gpt-6.3-astra
 provider: openai
 approval: never
@@ -118,25 +118,25 @@ tokens used
 
 Verified that `python3 hello.py` printed `hello world`.
 
-$ tupley restore ses_01MAVZ88G14YWKP6DBGSB3BBE2 --step 2 --dir /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/store --workspace /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/earlier
-restored ses_01MAVZ88G14YWKP6DBGSB3BBE2 step 2 into /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/earlier
+$ tupley restore ses_01MAVZ88G14YWKP6DBGSB3BBE2 --step 2 --dir /tmp/it-codex/real1/store --workspace /tmp/it-codex/real1/earlier
+restored ses_01MAVZ88G14YWKP6DBGSB3BBE2 step 2 into /tmp/it-codex/real1/earlier
   state codex-session.2026.12.27.rollout-2026-12-27T06-42-40-01a2b7f4-2330-7981-bc01-389c690c0456.jsonl -> ~/.codex/sessions/2026/12/27/rollout-2026-12-27T06-42-40-01a2b7f4-2330-7981-bc01-389c690c0456.jsonl
 the session is at step 6; the next save here becomes step 7 (use `tupley fork` to branch instead)
 installed the codex hook
-Codex skips new hooks until you trust them. Start codex in this workspace, trust the project, then open /hooks and trust the Tupley hooks. For unattended runs where you control the hook files, pass these flags to every codex command instead: --dangerously-bypass-hook-trust -c 'projects={"/private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/earlier"={trust_level="trusted"}}'
+Codex skips new hooks until you trust them. Start codex in this workspace, trust the project, then open /hooks and trust the Tupley hooks. For unattended runs where you control the hook files, pass these flags to every codex command instead: --dangerously-bypass-hook-trust -c 'projects={"/tmp/it-codex/real1/earlier"={trust_level="trusted"}}'
 resume the agent with:
-  cd /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/earlier && codex resume -C . 01a2b7f4-2330-7981-bc01-389c690c0456
+  cd /tmp/it-codex/real1/earlier && codex resume -C . 01a2b7f4-2330-7981-bc01-389c690c0456
 
-$ ls /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/earlier
+$ ls /tmp/it-codex/real1/earlier
 hello.py
 README.md
 util.py
 
-$ codex exec -C /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/earlier --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled --dangerously-bypass-hook-trust -c 'projects={"/private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/earlier"={trust_level="trusted"}}' resume 01a2b7f4-2330-7981-bc01-389c690c0456 'What did you change, and in which files? Answer from memory, without using tools.'
+$ codex exec -C /tmp/it-codex/real1/earlier --skip-git-repo-check --ignore-user-config -s workspace-write -c 'approval_policy="never"' --web-search disabled --dangerously-bypass-hook-trust -c 'projects={"/tmp/it-codex/real1/earlier"={trust_level="trusted"}}' resume 01a2b7f4-2330-7981-bc01-389c690c0456 'What did you change, and in which files? Answer from memory, without using tools.'
 Reading additional input from stdin. Close stdin to start the turn.
 OpenAI Codex v0.180.0-alpha.5.1
 --------
-workdir: /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/earlier
+workdir: /tmp/it-codex/real1/earlier
 model: gpt-6.3-astra
 provider: openai
 approval: never
@@ -157,11 +157,11 @@ tokens used
 4,602
 I created `util.py` with `greet(name)` returning `"hello " + name`; the `hello.py` creation was interrupted, and `README.md` was untouched.
 
-$ tupley fork ses_01MAVZ88G14YWKP6DBGSB3BBE2 --step 1 --dir /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/store
+$ tupley fork ses_01MAVZ88G14YWKP6DBGSB3BBE2 --step 1 --dir /tmp/it-codex/real1/store
 created ses_01MAVZ9HB39YV60SBH5RDXCYPM from ses_01MAVZ88G14YWKP6DBGSB3BBE2 step 1
 start it in an empty directory with: tupley restore ses_01MAVZ9HB39YV60SBH5RDXCYPM
 
-$ tupley sessions --dir /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/store
+$ tupley sessions --dir /tmp/it-codex/real1/store
 SESSION                         AGENT  STEP  UPDATED              WORKSPACE                                                               FORKED FROM
-ses_01MAVZ9HB39YV60SBH5RDXCYPM  codex  1     2026-12-27 06:43:21  /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first  ses_01MAVZ88G14YWKP6DBGSB3BBE2:1
-ses_01MAVZ88G14YWKP6DBGSB3BBE2  codex  7     2026-12-27 06:43:18  /private/tmp/claude-501/s/960470102341/scratchpad/it-codex/real1/first  -
+ses_01MAVZ9HB39YV60SBH5RDXCYPM  codex  1     2026-12-27 06:43:21  /tmp/it-codex/real1/first  ses_01MAVZ88G14YWKP6DBGSB3BBE2:1
+ses_01MAVZ88G14YWKP6DBGSB3BBE2  codex  7     2026-12-27 06:43:18  /tmp/it-codex/real1/first  -

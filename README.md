@@ -18,6 +18,54 @@ tupley undo
 It is a single static binary. It needs no root, no FUSE and no daemon. Snapshots
 are made with [Kopia](https://github.com/kopia/kopia), linked in as a Go library.
 
+[![CI](https://github.com/tupleyai/tupley-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/tupleyai/tupley-cli/actions/workflows/ci.yml)
+
+Site and documentation: [tupley.ai](https://tupley.ai). Status: alpha.
+
+## Install
+
+```sh
+curl -fsSL https://tupley.ai/install.sh | sh
+```
+
+macOS and Linux, x86-64 and arm64. The script puts one file in `~/.local/bin`,
+checks its SHA-256, never uses sudo and never edits your shell profile. Or build
+it yourself, see [Build](#build).
+
+Everything in this repository works without an account, on your own disk or your
+own bucket. [Tupley Cloud](https://tupley.ai/pricing/) is a hosted place for the
+same steps, with a timeline in the browser. It is optional, and the service is
+not in this repository.
+
+## In a sandbox
+
+A sandbox is where undo is needed most and where the built-in one helps least:
+the agent runs unattended, most of what it does goes through the shell, and when
+the sandbox is deleted its checkpoints go with it.
+
+`tupley` is made to be dropped into one. Put the binary in the image, point it at
+storage that outlives the sandbox, and every tool call becomes a step that you can
+go back to, in this sandbox or in the next:
+
+```dockerfile
+RUN curl -fsSL https://tupley.ai/install.sh | TUPLEY_INSTALL_DIR=/usr/local/bin sh
+```
+
+```sh
+# when the sandbox starts
+export TUPLEY_PASSPHRASE=...                      # from your secret store
+tupley init --bucket s3://my-bucket/tupley        # or --cloud, or --dir /mounted/volume
+claude -p "..."                                   # or codex exec; the hook saves after every tool call
+
+# later, in any other sandbox, even after the first one is gone
+tupley restore ses_01... --bucket s3://my-bucket/tupley --workspace /workspace
+tupley rewind 12                                  # the files and the conversation as they were after step 12
+```
+
+With `TUPLEY_ROOT` and `TUPLEY_SESSION` in the environment, no `init` is needed.
+A provider needs nothing special: no privileged container, no kernel module, no
+snapshot API. What has and has not been run is in [What is tested](#what-is-tested).
+
 ## Limits
 
 - Undo covers the workspace and the conversation, nothing else. Pushed commits, API
@@ -415,4 +463,6 @@ It writes below a new `e2e-<time>` prefix and does not clean up.
 
 ## Licence
 
-Apache-2.0, see [`LICENSE`](../LICENSE).
+Apache-2.0, see [`LICENSE`](LICENSE).
+
+Security reports: [`SECURITY.md`](SECURITY.md). Changes: [`CONTRIBUTING.md`](CONTRIBUTING.md).

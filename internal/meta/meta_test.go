@@ -10,8 +10,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 
-	"github.com/makloai/tupley/cli/internal/engine"
-	"github.com/makloai/tupley/cli/internal/s3test"
+	"github.com/tupleyai/tupley-cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/s3test"
 )
 
 // eachStore runs a test on a directory and on (fake) S3.

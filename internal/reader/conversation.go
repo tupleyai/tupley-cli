@@ -10,10 +10,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/makloai/tupley/cli/internal/agent"
-	"github.com/makloai/tupley/cli/internal/convo"
-	"github.com/makloai/tupley/cli/internal/engine"
-	"github.com/makloai/tupley/cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/agent"
+	"github.com/tupleyai/tupley-cli/internal/convo"
+	"github.com/tupleyai/tupley-cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/meta"
 )
 
 const (

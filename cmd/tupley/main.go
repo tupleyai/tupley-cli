@@ -7,8 +7,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/makloai/tupley/cli/internal/bridge"
-	"github.com/makloai/tupley/cli/internal/cli"
+	"github.com/tupleyai/tupley-cli/internal/bridge"
+	"github.com/tupleyai/tupley-cli/internal/cli"
 )
 
 // version is set at build time.

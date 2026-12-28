@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/makloai/tupley/cli/internal/workspace"
+	"github.com/tupleyai/tupley-cli/internal/workspace"
 )
 
 // HookAgentEnv is set in the hook command and names the agent that runs it, since

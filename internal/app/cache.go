@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/makloai/tupley/cli/internal/config"
-	"github.com/makloai/tupley/cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/meta"
 )
 
 // knownHead is what this machine remembers about the head of a session, so that

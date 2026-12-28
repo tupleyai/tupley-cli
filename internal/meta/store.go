@@ -22,7 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 
-	"github.com/makloai/tupley/cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/engine"
 )
 
 // ErrNotFound means the object does not exist.

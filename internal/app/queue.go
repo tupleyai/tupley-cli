@@ -14,7 +14,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
-	"github.com/makloai/tupley/cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/config"
 )
 
 // Request asks for a save. Requests wait as files in <workspace>/.tupley/queue,

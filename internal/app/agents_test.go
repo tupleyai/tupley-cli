@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/makloai/tupley/cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/config"
 )
 
 // fakeAgent keeps its sessions in <home>/.fake/<workspace base name>.

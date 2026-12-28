@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/makloai/tupley/cli/internal/meta"
-	"github.com/makloai/tupley/cli/internal/s3test"
+	"github.com/tupleyai/tupley-cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/s3test"
 )
 
 // The tests run the real binary, one process per command, as an agent would.

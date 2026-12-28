@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os/exec"
 
-	"github.com/makloai/tupley/cli/internal/agent"
-	"github.com/makloai/tupley/cli/internal/app"
+	"github.com/tupleyai/tupley-cli/internal/agent"
+	"github.com/tupleyai/tupley-cli/internal/app"
 )
 
 // All returns every supported agent, in detection order.

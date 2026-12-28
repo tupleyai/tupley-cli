@@ -9,7 +9,7 @@ import (
 	"runtime/debug"
 	"strconv"
 
-	"github.com/makloai/tupley/cli/internal/reader"
+	"github.com/tupleyai/tupley-cli/internal/reader"
 )
 
 func main() {

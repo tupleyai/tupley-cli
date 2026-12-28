@@ -10,13 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/makloai/tupley/cli/internal/agent"
-	"github.com/makloai/tupley/cli/internal/cloud"
-	"github.com/makloai/tupley/cli/internal/config"
-	"github.com/makloai/tupley/cli/internal/convo"
-	"github.com/makloai/tupley/cli/internal/engine"
-	"github.com/makloai/tupley/cli/internal/meta"
-	"github.com/makloai/tupley/cli/internal/workspace"
+	"github.com/tupleyai/tupley-cli/internal/agent"
+	"github.com/tupleyai/tupley-cli/internal/cloud"
+	"github.com/tupleyai/tupley-cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/convo"
+	"github.com/tupleyai/tupley-cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/workspace"
 )
 
 // RewindOptions are the flags of `tupley undo` and `tupley rewind`.

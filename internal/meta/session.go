@@ -13,7 +13,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
-	"github.com/makloai/tupley/cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/engine"
 )
 
 // Session is meta/session.json.
