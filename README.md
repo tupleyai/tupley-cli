@@ -2,6 +2,11 @@
 
 **Undo for coding agents. Even what it did in bash.**
 
+[![An agent deletes six files with one shell command and commits. tupley undo brings the files and the conversation back.](https://tupley.ai/demo/tupley-undo.gif)](https://tupley.ai/demo/tupley-undo.mp4)
+
+*The 30-second demo. Click it for the video with sound. The terminal lines are from two
+real runs of v0.2.1, with a script in place of the agent.*
+
 After every tool call, `tupley` saves the agent's workspace and its conversation
 together, as one step. `tupley undo` takes back the last call: the files, whatever
 changed them, and the agent's memory of it. `tupley rewind <n>` goes back to any
@@ -29,8 +34,22 @@ curl -fsSL https://tupley.ai/install.sh | sh
 ```
 
 macOS and Linux, x86-64 and arm64. The script puts one file in `~/.local/bin`,
-checks its SHA-256, never uses sudo and never edits your shell profile. Or build
-it yourself, see [Build](#build).
+checks its SHA-256, never uses sudo and never edits your shell profile.
+
+Or with [Homebrew](https://brew.sh):
+
+```sh
+brew install tupleyai/tap/tupley
+```
+
+The formula is in [tupleyai/homebrew-tap](https://github.com/tupleyai/homebrew-tap). It
+downloads the same binary and compares it with the SHA-256 written in the formula. It
+is updated by hand after a release, so for a short time it can be one version behind
+the script.
+
+The binaries and their checksums are also on the
+[release page](https://github.com/tupleyai/tupley-cli/releases). Or build it yourself,
+see [Build](#build).
 
 Everything in this repository works without an account, on your own disk or your
 own bucket. [Tupley Cloud](https://tupley.ai/pricing/) is a hosted place for the
