@@ -24,6 +24,9 @@ type RewindOptions struct {
 	Workspace string
 	Step      int // 0 means undo: the state before the last tool call
 	FilesOnly bool
+	// MoveHead also puts HEAD at the commit of the step, where the history is kept
+	// outside the workspace (a linked worktree) and so does not go back by itself.
+	MoveHead  bool
 	DryRun    bool
 	Yes       bool
 	TupleyBin string
@@ -49,6 +52,9 @@ type RewindResult struct {
 	Conversation         bool     `json:"conversation"`
 	ConversationComplete bool     `json:"conversationComplete"`
 	Notes                []string `json:"notes"`
+	// Git is set if HEAD is not where it was at the step. With DryRun it says what
+	// is expected, and only for a linked worktree.
+	Git *GitState `json:"git,omitempty"`
 
 	SavedStep       int        `json:"savedStep,omitempty"` // the state before the rewind
 	NewStep         int        `json:"newStep,omitempty"`
@@ -222,6 +228,11 @@ func (a *App) Rewind(ctx context.Context, o RewindOptions) (r RewindResult, err 
 			return r, err
 		}
 		r.Changes, r.Kept = append(r.Changes, res.Changes...), append(r.Kept, res.Kept...)
+		if workspace.LinkedGit(o.Workspace) { // elsewhere .git goes back with the files
+			if r.Git = gitState(ctx, o.Workspace, plan.target); r.Git != nil && o.MoveHead {
+				r.Git.NotMoved = cannotMoveHead(ctx, o.Workspace, r.Git, plan.target)
+			}
+		}
 		if o.DryRun {
 			return r, nil
 		}
@@ -317,6 +328,9 @@ func (a *App) rewindTo(ctx context.Context, o RewindOptions, s *session, cfg con
 			return err
 		}
 		r.ResumeCommand = ad.ResumeCommand(step.AgentSessionID)
+	}
+	if r.Git = gitState(ctx, o.Workspace, plan.target); r.Git != nil && o.MoveHead {
+		moveHead(ctx, o.Workspace, r.Git, plan.target)
 	}
 	// The hook files are part of the workspace; an old step may not have them.
 	for _, name := range hookAgents(cfg) {

@@ -78,7 +78,9 @@ snapshot API. What has and has not been run is in [What is tested](#what-is-test
 - Ignored files and secrets are not saved, so undo does not bring them back if the
   agent deletes or changes them.
 - In a linked git worktree, `.git` is only a pointer. Commits made there are not taken
-  back, only the files.
+  back, only the files. Undo names the commit that stayed. With `--move-head` it also
+  puts HEAD and the index at the commit of the step (`git reset`, the files are not
+  touched); the commit that was left stays in the reflog.
 - Dependencies such as `node_modules/` are not stored. They are reinstalled from
   the lockfiles.
 - One writer per session. If another machine continues a session, saves from the
@@ -256,6 +258,11 @@ tupley rewind 12 --dry-run  # only list what would change
 - Only the conversation that made the step goes back. Others in the same workspace
   stay as they are, and you are told about them.
 - Paths saved with `--state-path` go back too, except with `--files-only`.
+- In a linked git worktree the history is kept outside the directory, so commits made
+  after the step stay. The command says which commit HEAD is at. `--move-head` moves
+  HEAD and the index to the commit of the step with `git reset`, if the branch is the
+  one the step was saved on. It never changes files, and it does nothing where `.git`
+  is a directory, because there the history goes back with the files.
 - Files that are written get the current time, so that build tools notice them.
 
 ### save

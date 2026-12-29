@@ -583,3 +583,116 @@ func TestSubagentCall(t *testing.T) {
 		t.Errorf("f=%s\n%s\n%s", b, out, k.text())
 	}
 }
+
+// In a linked worktree the history is kept in the main repository, so a commit made
+// there stays after an undo. Undo names it, and --move-head takes HEAD back too.
+func TestRewindLinkedWorktree(t *testing.T) {
+	m := newMachine(t, noAgentEnv...)
+	repo, ws := tempDir(t), filepath.Join(tempDir(t), "wt")
+	gitIn := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
+		b, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	git := func(args ...string) string { t.Helper(); return gitIn(ws, args...) }
+	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
+	gitIn(repo, "init", "-q", "-b", "main")
+	write(t, filepath.Join(repo, "a"), "1", 0o644)
+	gitIn(repo, "add", "a")
+	gitIn(repo, "commit", "-qm", "one")
+	gitIn(repo, "worktree", "add", "-q", "-b", "topic", ws)
+	one := git("rev-parse", "HEAD")
+
+	k := newTalk(t, m, "claude-code", ws, agentID)
+	m.ok(ws, "init")
+	commitStep := func(call, data, msg string) {
+		k.call(call, func() {
+			write(t, filepath.Join(ws, "a"), data, 0o644)
+			git("commit", "-qam", msg)
+		})
+	}
+	commitStep("toolu_1", "2", "two")
+	two := git("rev-parse", "HEAD")
+
+	// Without the flag: the file goes back, the commit stays, and undo says so.
+	if out := m.ok(ws, "undo", "--dry-run"); !strings.Contains(out, "git: HEAD stays at "+two[:7]+` "two"`) {
+		t.Errorf("dry run says:\n%s", out)
+	}
+	out := m.ok(ws, "undo", "--yes")
+	if read(filepath.Join(ws, "a")) != "1" || git("rev-parse", "HEAD") != two {
+		t.Errorf("a = %q, HEAD = %s", read(filepath.Join(ws, "a")), git("rev-parse", "HEAD"))
+	}
+	for _, want := range []string{
+		"git: 1 commit made after step 1 is still there; HEAD is at " + two[:7] + ` "two"`,
+		"To move HEAD too: git reset " + one[:7],
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("undo does not say %q:\n%s", want, out)
+		}
+	}
+	var res struct {
+		Git struct {
+			Head, StepHead string
+			Ahead          int
+			Linked, Moved  bool
+		}
+	}
+
+	// With the flag: HEAD and the index go back, the files are the restored ones,
+	// and the commit is still reachable from the reflog.
+	git("reset", "-q", "--hard", two)
+	m.save(ws)
+	commitStep("toolu_2", "3", "three")
+	three := git("rev-parse", "HEAD")
+	m.json(&res, ws, "undo", "--yes", "--move-head")
+	if !res.Git.Moved || res.Git.Head != two || git("rev-parse", "HEAD") != two || git("branch", "--show-current") != "topic" {
+		t.Errorf("--move-head: %+v, HEAD = %s on %s", res.Git, git("rev-parse", "HEAD"), git("branch", "--show-current"))
+	}
+	if read(filepath.Join(ws, "a")) != "2" || git("status", "--porcelain") != "" {
+		t.Errorf("a = %q, status %q", read(filepath.Join(ws, "a")), git("status", "--porcelain"))
+	}
+	if !strings.Contains(git("reflog", "-3", "--format=%H"), three) {
+		t.Errorf("the commit that was left is not in the reflog:\n%s", git("reflog", "-3"))
+	}
+	gitIn(repo, "fsck", "--strict")
+
+	// On another branch than the step was saved on, HEAD is left alone.
+	commitStep("toolu_3", "4", "four")
+	git("checkout", "-q", "-b", "other")
+	out = m.ok(ws, "undo", "--yes", "--move-head")
+	if !strings.Contains(out, "HEAD was left alone: the step was saved on branch topic and this is branch other") {
+		t.Errorf("on another branch undo says:\n%s", out)
+	}
+}
+
+// Where .git is a directory it is part of the step, so nothing is said about HEAD.
+func TestRewindGitSaysNothing(t *testing.T) {
+	m := newMachine(t, noAgentEnv...)
+	ws := tempDir(t)
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", ws, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, b)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	write(t, filepath.Join(ws, "a"), "1", 0o644)
+	git("add", "a")
+	git("commit", "-qm", "one")
+	k := newTalk(t, m, "claude-code", ws, agentID)
+	m.ok(ws, "init")
+	k.call("toolu_1", func() {
+		write(t, filepath.Join(ws, "a"), "2", 0o644)
+		git("commit", "-qam", "two")
+	})
+	if out := m.ok(ws, "undo", "--yes", "--move-head"); strings.Contains(out, "git:") {
+		t.Errorf("undo says:\n%s", out)
+	}
+}

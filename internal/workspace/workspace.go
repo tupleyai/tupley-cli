@@ -43,6 +43,20 @@ func exists(p string) bool {
 	return err == nil
 }
 
+// Git runs git in dir and returns what it printed. Unless write is set it does not
+// take the index lock: the agent may be running git right now.
+func Git(ctx context.Context, dir string, write bool, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	if !write {
+		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	}
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
 // GitInfo describes the repository at dir, or nil if there is none or git is
 // not installed.
 func GitInfo(ctx context.Context, dir string) *meta.Git {
@@ -51,22 +65,21 @@ func GitInfo(ctx context.Context, dir string) *meta.Git {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = dir
-		// Do not take the index lock: the agent may be running git right now.
-		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
-		out, err := cmd.Output()
-		return strings.TrimSpace(string(out)), err
-	}
-	status, err := git("status", "--porcelain")
+	status, err := Git(ctx, dir, false, "status", "--porcelain")
 	if err != nil {
 		return nil
 	}
 	g := &meta.Git{Dirty: status != ""}
-	g.Head, _ = git("rev-parse", "--verify", "--quiet", "HEAD") // empty before the first commit
-	g.Branch, _ = git("symbolic-ref", "--short", "--quiet", "HEAD")
+	g.Head, _ = Git(ctx, dir, false, "rev-parse", "--verify", "--quiet", "HEAD") // empty before the first commit
+	g.Branch, _ = Git(ctx, dir, false, "symbolic-ref", "--short", "--quiet", "HEAD")
 	return g
+}
+
+// LinkedGit reports whether .git in dir is a pointer to history kept elsewhere, as
+// in a linked worktree or a submodule. That history is not part of a step.
+func LinkedGit(dir string) bool {
+	fi, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // Host describes this machine.

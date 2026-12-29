@@ -49,6 +49,7 @@ running processes.`,
 func (r *runner) rewindFlags(c *cobra.Command, step func([]string) (int, error)) *cobra.Command {
 	var o app.RewindOptions
 	c.Flags().BoolVar(&o.FilesOnly, "files-only", false, "leave the agent's conversation as it is")
+	c.Flags().BoolVar(&o.MoveHead, "move-head", false, "in a linked git worktree, also move HEAD to the commit of the step (git reset: the files are not touched)")
 	c.Flags().BoolVar(&o.DryRun, "dry-run", false, "only show what would change")
 	c.Flags().BoolVarP(&o.Yes, "yes", "y", false, "do not ask")
 	c.RunE = func(c *cobra.Command, args []string) (err error) {
@@ -65,7 +66,7 @@ func (r *runner) rewindFlags(c *cobra.Command, step func([]string) (int, error))
 			return errors.New("--json needs --yes or --dry-run")
 		}
 		o.Confirm = func(p app.RewindResult) (bool, error) {
-			r.printPlan(p)
+			r.printPlan(p, o.MoveHead)
 			fmt.Fprint(r.out, "Continue? [y/N] ")
 			line, err := bufio.NewReader(r.in).ReadString('\n')
 			if err != nil && line == "" {
@@ -86,7 +87,7 @@ func (r *runner) rewindFlags(c *cobra.Command, step func([]string) (int, error))
 			return r.print(res)
 		}
 		if res.DryRun {
-			r.printPlan(res)
+			r.printPlan(res, o.MoveHead)
 			fmt.Fprintln(r.out, "dry run: nothing was changed")
 			return nil
 		}
@@ -104,6 +105,7 @@ func (r *runner) rewindFlags(c *cobra.Command, step func([]string) (int, error))
 			fmt.Fprintf(r.out, "  %s\n", changed(res.Changes, 3))
 		}
 		r.printNotes(res)
+		r.printGit(res, o.MoveHead)
 		fmt.Fprintf(r.out, "saved as step %d; to get back what you had: tupley rewind %d\n", res.NewStep, res.SavedStep)
 		for _, cmd := range res.InstallCommands {
 			fmt.Fprintf(r.out, "the lockfiles changed; install dependencies with: %s\n", app.ShellQuote(cmd))
@@ -116,7 +118,7 @@ func (r *runner) rewindFlags(c *cobra.Command, step func([]string) (int, error))
 	return c
 }
 
-func (r *runner) printPlan(p app.RewindResult) {
+func (r *runner) printPlan(p app.RewindResult, moveHead bool) {
 	if u := p.Undone; u != nil {
 		tool := u.ToolName
 		if tool == "" {
@@ -141,6 +143,69 @@ func (r *runner) printPlan(p app.RewindResult) {
 		fmt.Fprintf(r.out, "  the %s conversation goes back too\n", p.Agent)
 	}
 	r.printNotes(p)
+	if g := p.Git; g != nil {
+		switch {
+		case !moveHead:
+			fmt.Fprintf(r.out, "  git: HEAD stays at %s; this is a linked worktree, so only the files go back (--move-head moves it too)\n", commit(g.Head, g.Subject))
+		case g.NotMoved != "":
+			fmt.Fprintf(r.out, "  git: HEAD stays at %s: %s\n", commit(g.Head, g.Subject), g.NotMoved)
+		default:
+			fmt.Fprintf(r.out, "  git: HEAD moves from %s to %s\n", commit(g.Head, g.Subject), short(g.StepHead))
+		}
+	}
+}
+
+// printGit says where HEAD is after a rewind, if it is not where the step had it.
+func (r *runner) printGit(p app.RewindResult, moveHead bool) {
+	g := p.Git
+	if g == nil {
+		return
+	}
+	if g.Moved {
+		fmt.Fprintf(r.out, "git: HEAD moved from %s to %s; the files were not touched, and the old commit is in the reflog\n", short(g.From), commit(g.Head, g.Subject))
+		return
+	}
+	if g.Ahead > 0 && g.Behind == 0 {
+		is := "is"
+		if g.Ahead > 1 {
+			is = "are"
+		}
+		fmt.Fprintf(r.out, "git: %s made after step %d %s still there; HEAD is at %s\n", count(g.Ahead, "commit"), p.Step, is, commit(g.Head, g.Subject))
+	} else if g.StepHead == "" {
+		fmt.Fprintf(r.out, "git: HEAD is at %s; step %d was saved before the first commit\n", commit(g.Head, g.Subject), p.Step)
+	} else {
+		fmt.Fprintf(r.out, "git: HEAD is at %s, and step %d was saved at %s\n", commit(g.Head, g.Subject), p.Step, short(g.StepHead))
+	}
+	why := "the git history is not part of the step"
+	if g.Linked {
+		why = "the history of a linked worktree is kept outside this directory"
+	}
+	switch {
+	case g.NotMoved != "":
+		fmt.Fprintf(r.out, "  HEAD was left alone: %s\n", g.NotMoved)
+	case g.StepHead == "":
+		fmt.Fprintf(r.out, "  only the files went back: %s\n", why)
+	case moveHead:
+	default:
+		fmt.Fprintf(r.out, "  only the files went back: %s. To move HEAD too: git reset %s (or pass --move-head next time)\n", why, short(g.StepHead))
+	}
+}
+
+func short(id string) string {
+	if len(id) > 7 {
+		return id[:7]
+	}
+	return id
+}
+
+func commit(id, subject string) string {
+	if subject == "" {
+		return short(id)
+	}
+	if r := []rune(subject); len(r) > 60 {
+		subject = string(r[:57]) + "..."
+	}
+	return short(id) + " " + strconv.Quote(subject)
 }
 
 func (r *runner) printNotes(p app.RewindResult) {
