@@ -45,7 +45,16 @@ type Workspace struct {
 	Passphrase string   `json:"passphrase,omitempty"`
 	// StatePaths are extra directories or files to save: name -> absolute path.
 	StatePaths map[string]string `json:"state_paths,omitempty"`
+	// Secrets says whether saves include the secret files of the workspace:
+	// SecretsSave, SecretsSkip, or "" for the default of the storage.
+	Secrets string `json:"secrets,omitempty"`
 }
+
+// Values of Workspace.Secrets and of TUPLEY_SECRETS.
+const (
+	SecretsSave = "save"
+	SecretsSkip = "skip"
+)
 
 // State is <workspace>/.tupley/state.json: which head this workspace is based on.
 type State struct {

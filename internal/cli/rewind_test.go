@@ -183,12 +183,12 @@ func TestUndo(t *testing.T) {
 
 			talk2 := k.call("toolu_a", func() { w("edit.txt", "two"); w("new/deep/a.txt", "a") })
 			files2 := files(t, ws)
-			// Never saved, so never to be touched. .env appears between the steps.
-			w(".env", "KEY=1")
+			// Never saved, so never to be touched. (Secret files are in
+			// secrets_test.go: the local store saves them.)
 			w("node_modules/x/index.js", "dep")
 			w("new/deep/my.local", "mine")
 			w("gone/my.local", "mine too")
-			untouched := []string{".env", "node_modules", "node_modules/x", "node_modules/x/index.js", "new/deep/my.local", "gone/my.local"}
+			untouched := []string{"node_modules", "node_modules/x", "node_modules/x/index.js", "new/deep/my.local", "gone/my.local"}
 			talk3 := k.call("toolu_b", func() { // one shell command, several files
 				w("edit.txt", "three")
 				rm("gone/away.txt")
@@ -406,7 +406,7 @@ func TestTwoAgents(t *testing.T) {
 
 // Undo must not lose what no step has.
 func TestRewindProtects(t *testing.T) {
-	m := newMachine(t, noAgentEnv...)
+	m := newMachine(t, append([]string{"TUPLEY_SECRETS=skip"}, noAgentEnv...)...)
 	ws := tempDir(t)
 	p := func(n string) string { return filepath.Join(ws, n) }
 	write(t, p("config"), "a file", 0o644)

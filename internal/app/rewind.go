@@ -44,6 +44,10 @@ type RewindResult struct {
 	Undone    *meta.Step      `json:"undone,omitempty"` // undo: the step that was taken back
 	Changes   []engine.Change `json:"changes"`          // what happened to the files on disk
 	Kept      []string        `json:"kept"`             // left alone, because saves do not cover them
+	// SecretsNotSaved are the secret files that the step did not save, so they
+	// stay as they are now. SecretsMissing are those of them that are gone.
+	SecretsNotSaved []string `json:"secretsNotSaved"`
+	SecretsMissing  []string `json:"secretsMissing"`
 
 	Agent          string `json:"agent,omitempty"`
 	AgentSessionID string `json:"agentSessionId,omitempty"`
@@ -70,6 +74,22 @@ var ErrNotConfirmed = errors.New("stopped; nothing was changed")
 
 // ErrAgentRunning means that an agent is at work in the workspace.
 var ErrAgentRunning = errors.New("a coding agent is running in this workspace")
+
+// unsavedSecrets lists the secret files of the workspace that a step left out,
+// and which of them are not on disk now: those cannot come back.
+func unsavedSecrets(ws string, step meta.Step) (all, missing []string) {
+	all, missing = []string{}, []string{}
+	for _, p := range step.SkippedSecrets {
+		if strings.Contains(p, ":") {
+			continue // inside a state path
+		}
+		all = append(all, p)
+		if _, err := os.Lstat(filepath.Join(ws, filepath.FromSlash(p))); errors.Is(err, os.ErrNotExist) {
+			missing = append(missing, p)
+		}
+	}
+	return all, missing
+}
 
 // lastUndoable finds the step that undo takes back.
 func lastUndoable(ctx context.Context, s *session, head int) (meta.Step, error) {
@@ -176,7 +196,8 @@ func (a *App) planRewind(ctx context.Context, s *session, o RewindOptions, r *Re
 // step, in place. It only ever adds steps: one with the state before, and one
 // with the state after.
 func (a *App) Rewind(ctx context.Context, o RewindOptions) (r RewindResult, err error) {
-	r = RewindResult{Workspace: o.Workspace, DryRun: o.DryRun, Changes: []engine.Change{}, Kept: []string{}, Notes: []string{}, InstallCommands: [][]string{}}
+	r = RewindResult{Workspace: o.Workspace, DryRun: o.DryRun, Changes: []engine.Change{}, Kept: []string{}, Notes: []string{}, InstallCommands: [][]string{},
+		SecretsNotSaved: []string{}, SecretsMissing: []string{}}
 	if err := a.CheckReady(o.Workspace); err != nil {
 		return r, err
 	}
@@ -217,12 +238,19 @@ func (a *App) Rewind(ctx context.Context, o RewindOptions) (r RewindResult, err 
 	if !ok {
 		return r, fmt.Errorf("step %d has no workspace snapshot", plan.target.Step)
 	}
+	r.SecretsNotSaved, r.SecretsMissing = unsavedSecrets(o.Workspace, plan.target)
+	secrets, err := a.savesSecrets(t, cfg)
+	if err != nil {
+		return r, err
+	}
 	if o.DryRun || !o.Yes {
 		eng, err := a.openLatest(ctx, s)
 		if err != nil {
 			return r, err
 		}
-		res, err := eng.Revert(ctx, files, o.Workspace, engine.RevertOptions{IgnoreRules: engine.DefaultIgnores, DryRun: true})
+		res, err := eng.Revert(ctx, files, o.Workspace, engine.RevertOptions{
+			IgnoreRules: engine.DefaultIgnores, DryRun: true, Secrets: plan.target.Secrets, CurrentSecrets: secrets,
+		})
 		eng.Close(context.WithoutCancel(ctx))
 		if err != nil {
 			return r, err
@@ -304,7 +332,7 @@ func (a *App) rewindTo(ctx context.Context, o RewindOptions, s *session, cfg con
 	}
 
 	res, err := eng.Revert(ctx, files, o.Workspace, engine.RevertOptions{
-		IgnoreRules: engine.DefaultIgnores, Captured: before.Snapshots[engine.WorkspaceSource],
+		IgnoreRules: engine.DefaultIgnores, Captured: before.Snapshots[engine.WorkspaceSource], Secrets: plan.target.Secrets,
 	})
 	r.Changes, r.Kept = append([]engine.Change{}, res.Changes...), append([]string{}, res.Kept...)
 	if err != nil {

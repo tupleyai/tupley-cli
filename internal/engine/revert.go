@@ -102,6 +102,11 @@ type RevertOptions struct {
 	Captured    string
 	CapturedSub string
 	DryRun      bool
+	// Secrets says that the snapshot was saved with the secret files, so one that
+	// it does not have was not there. CurrentSecrets says the same of a save made
+	// now; only a dry run needs it, because it has no Captured.
+	Secrets        bool
+	CurrentSecrets bool
 }
 
 // RevertResult says what Revert did, or would do.
@@ -109,7 +114,8 @@ type RevertResult struct {
 	// Changes to the disk: Added files came back, Deleted ones were removed.
 	Changes []Change
 	// Kept are files that the snapshot has differently, but that were left alone
-	// because a save does not capture them (ignored files, secrets).
+	// because a save does not capture them (ignored files, and secrets unless
+	// saves include them).
 	Kept []string
 }
 
@@ -212,8 +218,12 @@ func (k *Kopia) Revert(ctx context.Context, id, target string, opts RevertOption
 	if err != nil {
 		return res, err
 	}
-	visible := func(d fs.Directory) (diskTree, error) {
-		return treeOf(ctx, ignorefs.New(&filterDir{Directory: d, secrets: func(string) {}}, policyTree(opts.IgnoreRules)))
+	visible := func(d fs.Directory, secrets bool) (diskTree, error) {
+		f := &filterDir{Directory: d}
+		if !secrets {
+			f.secrets = func(string) {}
+		}
+		return treeOf(ctx, ignorefs.New(f, policyTree(opts.IgnoreRules)))
 	}
 
 	// What may be changed: everything that the snapshot of the current state has,
@@ -231,11 +241,11 @@ func (k *Kopia) Revert(ctx context.Context, id, target string, opts RevertOption
 		if now, err = treeOf(ctx, d); err != nil {
 			return res, err
 		}
-	} else if now, err = visible(local); err != nil {
+	} else if now, err = visible(local, opts.CurrentSecrets); err != nil {
 		return res, err
 	}
 	// Files that the rules of the snapshot ignore are not missing from it.
-	then, err := visible(withIgnoreFiles{local, root})
+	then, err := visible(withIgnoreFiles{local, root}, opts.Secrets)
 	if err != nil {
 		return res, err
 	}

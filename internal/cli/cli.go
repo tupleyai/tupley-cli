@@ -127,6 +127,24 @@ func (r *runner) rootFlags(c *cobra.Command) {
 	c.Flags().StringVar(&r.root.Region, "region", "", "bucket region")
 }
 
+// printNotSaved says what the steps of this workspace leave out, so that nobody
+// finds out when it is needed.
+func (r *runner) printNotSaved(res app.InitResult) {
+	switch {
+	case res.SecretsSaved && res.LocalStore:
+		fmt.Fprintln(r.out, "- secret files such as .env are saved too, because the steps stay on this machine (--no-secrets leaves them out)")
+	case res.SecretsSaved:
+		fmt.Fprintln(r.out, "- secret files such as .env are saved too")
+	case len(res.SkippedSecrets) > 0:
+		fmt.Fprintf(r.out, "- not saved, so undo cannot bring them back: %s (secret files; `tupley init --include-secrets` saves them)\n", brief(res.SkippedSecrets))
+	default:
+		fmt.Fprintln(r.out, "- secret files such as .env are not saved, so undo cannot bring them back (`tupley init --include-secrets` saves them)")
+	}
+	if len(res.IgnoredDirs) > 0 {
+		fmt.Fprintf(r.out, "- never saved: %s (.tupleyignore changes that)\n", strings.Join(res.IgnoredDirs, ", "))
+	}
+}
+
 func tupleyBin() (string, error) {
 	p, err := os.Executable()
 	if err != nil {
@@ -138,6 +156,7 @@ func tupleyBin() (string, error) {
 func (r *runner) initCmd() *cobra.Command {
 	var o app.InitOptions
 	var state []string
+	var secrets, noSecrets bool
 	c := &cobra.Command{
 		Use: "init", Short: "Connect a workspace to a new or existing session", Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) (err error) {
@@ -154,6 +173,14 @@ func (r *runner) initCmd() *cobra.Command {
 				o.Session = os.Getenv("TUPLEY_SESSION")
 			}
 			o.Root = r.root
+			switch {
+			case secrets && noSecrets:
+				return errors.New("--include-secrets and --no-secrets exclude each other")
+			case secrets:
+				o.Secrets = config.SecretsSave
+			case noSecrets:
+				o.Secrets = config.SecretsSkip
+			}
 			res, err := r.app.Init(c.Context(), o)
 			if err != nil {
 				return err
@@ -174,6 +201,7 @@ func (r *runner) initCmd() *cobra.Command {
 			if !res.Hooks {
 				fmt.Fprintln(r.out, "- no agent hook installed: call `tupley save` yourself, or `tupley save --hook` from your own tooling")
 			}
+			r.printNotSaved(res)
 			if res.LocalStore {
 				fmt.Fprint(r.out, `
 Everything stays on this machine, in ~/.tupley/store. It is encrypted, but the key
@@ -206,6 +234,8 @@ sandbox environment before running init.
 	c.Flags().StringVar(&o.Agent, "agent", "", "agent name (default: detect)")
 	c.Flags().StringVar(&o.Session, "session", "", "attach to this existing session")
 	c.Flags().BoolVar(&o.NoHooks, "no-hooks", false, "do not install the agent hook")
+	c.Flags().BoolVar(&secrets, "include-secrets", false, "save secret files such as .env in every step (the default only in ~/.tupley/store)")
+	c.Flags().BoolVar(&noSecrets, "no-secrets", false, "never save secret files such as .env")
 	c.Flags().StringArrayVar(&state, "state-path", nil, "also save this file or directory, as name=/absolute/path (repeatable)")
 	return c
 }
@@ -259,7 +289,7 @@ func (r *runner) saveCmd() *cobra.Command {
 			fmt.Fprintf(r.out, "saved step %d: +%d ~%d -%d files, %s uploaded, %d ms\n", step.Step,
 				step.Summary.Added, step.Summary.Modified, step.Summary.Deleted, size(step.Summary.BytesUploaded), step.DurationMs)
 			if n := len(step.SkippedSecrets); n > 0 {
-				fmt.Fprintf(r.out, "skipped %d secret file(s): %s (--include-secrets saves them)\n", n, brief(step.SkippedSecrets))
+				fmt.Fprintf(r.out, "skipped %d secret file(s): %s (--include-secrets saves them now; `tupley init --include-secrets` in every step)\n", n, brief(step.SkippedSecrets))
 			}
 			return nil
 		},
@@ -268,7 +298,7 @@ func (r *runner) saveCmd() *cobra.Command {
 	c.Flags().StringVar(&req.ToolName, "tool", "", "name of the tool that ran")
 	c.Flags().BoolVar(&hook, "hook", false, "read the agent's hook payload on stdin; never fails, logs to ~/.tupley/logs")
 	c.Flags().BoolVar(&async, "async", false, "return at once and save in the background")
-	c.Flags().BoolVar(&req.IncludeSecrets, "include-secrets", false, "also save files with secrets, such as .env and *.pem (the README has the list)")
+	c.Flags().BoolVar(&req.IncludeSecrets, "include-secrets", false, "also save files with secrets, such as .env and *.pem, in this step, and those of the agent state (the README has the list)")
 	c.Flags().StringArrayVar(&state, "state-path", nil, "also save this file or directory, as name=/absolute/path (repeatable)")
 	c.Flags().BoolVar(&drain, "drain", false, "save for the requests waiting in the queue")
 	_ = c.Flags().MarkHidden("drain")
@@ -598,6 +628,11 @@ func (r *runner) statusCmd() *cobra.Command {
 				}
 			}
 			fmt.Fprintf(r.out, "session     %s\nstorage     %s\nagent       %s (hook %s)\npassphrase  %s\n", s.Session, s.Root, s.Agent, hook, s.PassphraseSource)
+			if s.SecretsSaved {
+				fmt.Fprintln(r.out, "secrets     saved (.env and the like are in every step)")
+			} else {
+				fmt.Fprintln(r.out, "secrets     not saved (`tupley init --include-secrets` changes that)")
+			}
 			if s.Head == nil {
 				fmt.Fprintln(r.out, "head        no steps yet")
 			} else {

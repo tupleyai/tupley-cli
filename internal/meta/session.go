@@ -64,6 +64,11 @@ type Step struct {
 	RewoundFrom int      `json:"rewoundFrom,omitempty"` // this step is a return to that one
 	Note        string   `json:"note,omitempty"`
 	HookAgents  []string `json:"hookAgents,omitempty"` // all agents whose hook was installed
+
+	// Since v0.2.2.
+
+	// Secrets says that the workspace snapshot has the secret files, such as .env.
+	Secrets bool `json:"secrets,omitempty"`
 }
 
 // Notes of steps that Tupley makes by itself.

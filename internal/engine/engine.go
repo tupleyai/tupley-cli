@@ -55,6 +55,8 @@ type Source struct {
 	// inside the source are honoured too, and may override these rules.
 	IgnoreRules []string
 	Parts       []Part
+	// IncludeSecrets saves the secret files of this source too.
+	IncludeSecrets bool
 }
 
 // Part is a file or directory that is stored under its own name.
@@ -69,7 +71,9 @@ type Part struct {
 type SaveOptions struct {
 	// Previous maps source names to the snapshot saved last time. Files whose
 	// size, mtime, mode and owner did not change since are not read again.
-	Previous       map[string]string
+	Previous map[string]string
+	// IncludeSecrets saves the secret files of every source. A source can also
+	// ask for its own.
 	IncludeSecrets bool
 }
 

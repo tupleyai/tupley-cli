@@ -94,8 +94,11 @@ snapshot API. What has and has not been run is in [What is tested](#what-is-test
   yourself in between, your edit becomes part of the next step, and undoing that
   step takes it back too. The list you confirm shows it, and the state before the
   undo stays available as a step.
-- Ignored files and secrets are not saved, so undo does not bring them back if the
-  agent deletes or changes them.
+- Ignored files such as `node_modules` are not saved, so undo does not bring them
+  back. Secret files such as `.env` are saved when the steps stay on this machine
+  (the default, `~/.tupley/store`), and undo brings them back. With `--dir`,
+  `--bucket` or `--cloud` they are not saved unless you pass `--include-secrets` to
+  `init`. `init` and `undo` say which files that leaves out.
 - In a linked git worktree, `.git` is only a pointer. Commits made there are not taken
   back, only the files. Undo names the commit that stayed. With `--move-head` it also
   puts HEAD and the index at the commit of the step (`git reset`, the files are not
@@ -148,7 +151,7 @@ make test
 make lint
 ```
 
-`make build VERSION=v0.2.1` sets the version.
+`make build VERSION=v0.2.2` sets the version.
 
 ## Quick start
 
@@ -273,7 +276,8 @@ tupley rewind 12 --dry-run  # only list what would change
   command prints the number.
 - Another `tupley undo` goes one step further back.
 - Ignored files and skipped secrets are not touched. A file that the older step has,
-  but that is ignored now, is left alone and named.
+  but that is ignored now, is left alone and named. If the step did not save secret
+  files, undo names them, and says which of them are gone and will not come back.
 - Only the conversation that made the step goes back. Others in the same workspace
   stay as they are, and you are told about them.
 - Paths saved with `--state-path` go back too, except with `--files-only`.
@@ -328,15 +332,39 @@ Everything in the workspace, `.git/` included, except:
 
 - `node_modules/`, `.venv/`, `venv/`, `__pycache__/`, `.cache/`, `.next/cache/`,
   `target/`, `.gradle/`, `.terraform/`, `*.pyc`, `.DS_Store`;
-- secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`,
-  `id_ecdsa*`, `.npmrc`, `.netrc` and `.pypirc`, but not `.env.example`,
-  `.env.sample`, `.env.template` and `*.pub`. The names of skipped files are listed
-  in the step record. `--include-secrets` saves them;
-- `.tupley/`, always.
+- `.tupley/`, always;
+- secret files, unless the steps stay on this machine. See below.
 
 Add rules in a `.tupleyignore` file, which uses gitignore syntax. `!node_modules/`
-turns a default off. The secret patterns can only be turned off with
-`--include-secrets`.
+turns a default off.
+
+### Secret files
+
+These are `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`,
+`.npmrc`, `.netrc` and `.pypirc`, but not `.env.example`, `.env.sample`,
+`.env.template` and `*.pub`. Tupley goes by the file name only.
+
+| Storage | Secret files |
+|---|---|
+| `~/.tupley/store` (plain `tupley init`) | saved in every step, so undo brings them back |
+| `--dir`, `--bucket`, `--cloud` | not saved; undo leaves them as they are |
+
+A directory you name with `--dir` may be a mounted volume or a shared disk, so it
+is treated like a bucket.
+
+To change that for a workspace, run `tupley init --include-secrets` or
+`tupley init --no-secrets`, also later: it applies from the next step. To decide
+for a whole machine, such as a sandbox image, set `TUPLEY_SECRETS` to `save` or
+`skip`. `tupley save --include-secrets` saves them in one step only. `tupley status`
+shows what is in force.
+
+Where they are not saved, the names of the skipped files are listed in the step
+record, `init` prints them, and `undo` says which of them it could not bring back.
+A step saved without secret files never deletes one: going back to it leaves your
+`.env` as it is now.
+
+Before v0.2.2 secret files were never saved unless asked for. A workspace set up
+with an older version and the local store saves them from its next step on.
 
 ## Configuration
 
@@ -359,6 +387,7 @@ only saving stops.
 | `TUPLEY_ROOT` | `s3://bucket/prefix`, `file:///path` or `cloud` |
 | `TUPLEY_SESSION` | Session ID. With `TUPLEY_ROOT`, no `init` is needed. |
 | `TUPLEY_PASSPHRASE` | Repository passphrase, for your own bucket |
+| `TUPLEY_SECRETS` | `save` or `skip`: whether steps include secret files such as `.env`. Without it, only the local store does. |
 | `TUPLEY_TOKEN` | Tupley Cloud API key |
 | `TUPLEY_API` | Tupley Cloud base URL, default `https://api.tupley.ai` |
 
@@ -419,7 +448,8 @@ Automated, with `make test`, always with the real `tupley` binary for the comman
   `--files-only`, answers other than yes, and a running agent, with made-up Claude Code
   and Codex transcripts written in the real order: files that were added, changed,
   deleted, replaced by another type or made executable come back exactly; ignored files
-  and `.env` stay; a git commit and branch made by the agent are taken back;
+  stay; in the local store a deleted or changed `.env` comes back, and with `--dir` it
+  is left alone and named; a git commit and branch made by the agent are taken back;
 - the conversation of every step ends exactly after its call, after undo, rewind,
   restore and fork, and the message when it cannot;
 - save, wipe, restore, fork and diff, byte for byte, on a local directory and on an

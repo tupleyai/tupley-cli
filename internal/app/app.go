@@ -136,6 +136,26 @@ func (a *App) isLocalStore(t target) bool {
 	return t.cloud == nil && !t.loc.IsS3() && realPath(t.loc.Dir) == realPath(config.LocalStore(a.Home))
 }
 
+// savesSecrets reports whether a save includes the secret files of the workspace,
+// such as .env, when the command line does not say. Steps that stay in the local
+// store do. Steps that go anywhere else do not: a directory may be a mounted
+// volume, and a bucket or Tupley Cloud is another machine.
+func (a *App) savesSecrets(t target, cfg config.Workspace) (bool, error) {
+	mode, from := cfg.Secrets, `"secrets" in .tupley/config.json`
+	if env := os.Getenv("TUPLEY_SECRETS"); env != "" {
+		mode, from = env, "TUPLEY_SECRETS"
+	}
+	switch mode {
+	case "":
+		return a.isLocalStore(t), nil
+	case config.SecretsSave:
+		return true, nil
+	case config.SecretsSkip:
+		return false, nil
+	}
+	return false, fmt.Errorf("%s is %q: want %s or %s", from, mode, config.SecretsSave, config.SecretsSkip)
+}
+
 // passphrase returns the repository password for own storage and where it is from.
 // The local store has its own key: a variable that happens to be set in one shell
 // must not decide whether the agent's hook can save.

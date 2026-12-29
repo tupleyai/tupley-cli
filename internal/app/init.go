@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -24,6 +25,9 @@ type InitOptions struct {
 	StatePaths map[string]string
 	NoHooks    bool
 	TupleyBin  string
+	// Secrets is config.SecretsSave or config.SecretsSkip, or "" to keep what the
+	// workspace has, which at first is the default of the storage.
+	Secrets string
 }
 
 // InitResult says what init did.
@@ -37,7 +41,13 @@ type InitResult struct {
 	HookAgents []string `json:"hookAgents"` // whose hook is installed
 	LocalStore bool     `json:"localStore"` // stored in ~/.tupley/store, with the key next to it
 	Baseline   int      `json:"baselineStep,omitempty"`
-	HookNotice string   `json:"hookNotice,omitempty"`
+	// SecretsSaved says whether saves include secret files such as .env. Skipped
+	// are the secret files that the first step left out, and IgnoredDirs the
+	// directories at the top of the workspace that are never saved.
+	SecretsSaved   bool     `json:"secretsSaved"`
+	SkippedSecrets []string `json:"skippedSecrets"`
+	IgnoredDirs    []string `json:"ignoredDirs"`
+	HookNotice     string   `json:"hookNotice,omitempty"`
 	// Passphrase is set only when it was generated just now.
 	Passphrase string   `json:"passphrase,omitempty"`
 	Changes    []string `json:"changes"`
@@ -45,7 +55,10 @@ type InitResult struct {
 
 // Init connects a workspace to a session.
 func (a *App) Init(ctx context.Context, o InitOptions) (InitResult, error) {
-	r := InitResult{Workspace: o.Workspace, Changes: []string{}, HookAgents: []string{}}
+	r := InitResult{Workspace: o.Workspace, Changes: []string{}, HookAgents: []string{}, SkippedSecrets: []string{}, IgnoredDirs: []string{}}
+	if o.Secrets != "" && o.Secrets != config.SecretsSave && o.Secrets != config.SecretsSkip {
+		return r, fmt.Errorf("secrets is %q: want %s or %s", o.Secrets, config.SecretsSave, config.SecretsSkip)
+	}
 	if st, err := os.Stat(o.Workspace); err != nil || !st.IsDir() {
 		return r, fmt.Errorf("workspace %s is not a directory", o.Workspace)
 	}
@@ -61,6 +74,9 @@ func (a *App) Init(ctx context.Context, o InitOptions) (InitResult, error) {
 	cfg, _, err := config.LoadWorkspace(o.Workspace)
 	if err != nil {
 		return r, err
+	}
+	if o.Session == "" && o.Secrets != "" {
+		o.Session = cfg.Session // only the setting changes
 	}
 	if cfg.Session != "" && o.Session != cfg.Session {
 		return r, fmt.Errorf("%s already belongs to %s; to start over, remove its .tupley directory (keep a copy of the passphrase)", o.Workspace, cfg.Session)
@@ -177,6 +193,13 @@ func (a *App) Init(ctx context.Context, o InitOptions) (InitResult, error) {
 	if len(o.StatePaths) > 0 {
 		cfg.StatePaths = o.StatePaths
 	}
+	if o.Secrets != "" {
+		cfg.Secrets = o.Secrets
+	}
+	if r.SecretsSaved, err = a.savesSecrets(t, cfg); err != nil {
+		return r, err
+	}
+	r.IgnoredDirs = ignoredDirs(o.Workspace)
 	if err := config.SaveState(o.Workspace, state); err != nil {
 		return r, err
 	}
@@ -213,9 +236,30 @@ func (a *App) Init(ctx context.Context, o InitOptions) (InitResult, error) {
 			return r, nil
 		}
 		r.Baseline, r.HeadStep = step.Step, step.Step
+		r.SkippedSecrets = append(r.SkippedSecrets, step.SkippedSecrets...)
 		r.Changes = append(r.Changes, fmt.Sprintf("saved the workspace as it is now as step %d", step.Step))
 	}
 	return r, nil
+}
+
+// ignoredDirs names the directories at the top of a workspace that the default
+// rules leave out. With a .tupleyignore the rules are the user's own, so it says
+// nothing.
+func ignoredDirs(ws string) []string {
+	out := []string{}
+	if _, err := os.Lstat(filepath.Join(ws, engine.IgnoreFile)); err == nil {
+		return out
+	}
+	for _, rule := range engine.DefaultIgnores {
+		name, isDir := strings.CutSuffix(rule, "/")
+		if !isDir || strings.Contains(name, "/") {
+			continue
+		}
+		if st, err := os.Lstat(filepath.Join(ws, name)); err == nil && st.IsDir() {
+			out = append(out, rule)
+		}
+	}
+	return out
 }
 
 func joinNotices(a, b string) string {

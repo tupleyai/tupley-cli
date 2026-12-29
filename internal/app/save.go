@@ -186,16 +186,25 @@ func (a *App) saveOnce(ctx context.Context, ws string, reqs []Request, mayTrust 
 	for n, p := range cfg.StatePaths {
 		extra[n] = p
 	}
-	includeSecrets := false
+	// allSecrets was asked for on the command line, and covers the state paths
+	// too. The default covers the workspace only.
+	allSecrets := false
 	for _, r := range reqs {
-		includeSecrets = includeSecrets || r.IncludeSecrets
+		allSecrets = allSecrets || r.IncludeSecrets
 		for n, p := range r.StatePaths {
 			extra[n] = p
 		}
 	}
 	describe(&step, reqs, prev)
 
-	sources := []engine.Source{{Name: engine.WorkspaceSource, Path: ws, IgnoreRules: engine.DefaultIgnores}}
+	secrets, err := a.savesSecrets(t, cfg)
+	if err != nil {
+		return meta.Step{}, trusted, err
+	}
+	step.Secrets = secrets || allSecrets
+	sources := []engine.Source{{
+		Name: engine.WorkspaceSource, Path: ws, IgnoreRules: engine.DefaultIgnores, IncludeSecrets: step.Secrets,
+	}}
 	agentState, err := a.stateSource(ws, agent, extra, prev, step.StatePaths)
 	if err != nil {
 		return meta.Step{}, trusted, err
@@ -216,7 +225,7 @@ func (a *App) saveOnce(ctx context.Context, ws string, reqs []Request, mayTrust 
 		return meta.Step{}, trusted, err
 	}
 	defer eng.Close(context.WithoutCancel(ctx))
-	res, err := eng.Save(ctx, sources, engine.SaveOptions{Previous: prev.Snapshots, IncludeSecrets: includeSecrets})
+	res, err := eng.Save(ctx, sources, engine.SaveOptions{Previous: prev.Snapshots, IncludeSecrets: allSecrets})
 	if err != nil {
 		return meta.Step{}, trusted, err
 	}

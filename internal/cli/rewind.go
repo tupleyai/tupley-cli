@@ -21,9 +21,11 @@ func (r *runner) undoCmd() *cobra.Command {
 		Long: `Take back the last tool call: files and conversation.
 
 The current state is saved first, so an undo can be undone. Run it again to go
-further back. Ignored files (node_modules, .tupleyignore) and secrets such as .env
-are not touched. Effects outside this directory are not undone: pushed commits, API
-calls, database writes, running processes.`,
+further back. Ignored files (node_modules, .tupleyignore) are not touched, and
+neither are secret files such as .env unless the steps have them (they do in
+~/.tupley/store, or with "tupley init --include-secrets"). Effects outside this
+directory are not undone: pushed commits, API calls, database writes, running
+processes.`,
 	}, func([]string) (int, error) { return 0, nil })
 }
 
@@ -34,9 +36,10 @@ func (r *runner) rewindCmd() *cobra.Command {
 it. "tupley log" lists the steps.
 
 The current state is saved first, so a rewind can be undone. Ignored files
-(node_modules, .tupleyignore) and secrets such as .env are not touched. Effects
-outside this directory are not undone: pushed commits, API calls, database writes,
-running processes.`,
+(node_modules, .tupleyignore) are not touched, and neither are secret files such
+as .env unless the steps have them (they do in ~/.tupley/store, or with "tupley
+init --include-secrets"). Effects outside this directory are not undone: pushed
+commits, API calls, database writes, running processes.`,
 	}, func(args []string) (int, error) {
 		n, err := strconv.Atoi(args[0])
 		if err != nil || n < 1 {
@@ -211,6 +214,12 @@ func commit(id, subject string) string {
 func (r *runner) printNotes(p app.RewindResult) {
 	if len(p.Kept) > 0 {
 		fmt.Fprintf(r.out, "left alone, because Tupley does not save them now: %s\n", brief(p.Kept))
+	}
+	if len(p.SecretsMissing) > 0 {
+		fmt.Fprintf(r.out, "not brought back, because step %d did not save secret files: %s\n", p.Step, brief(p.SecretsMissing))
+		fmt.Fprintln(r.out, "  to save them from now on: tupley init --include-secrets")
+	} else if len(p.SecretsNotSaved) > 0 {
+		fmt.Fprintf(r.out, "as they are now, because step %d did not save secret files: %s\n", p.Step, brief(p.SecretsNotSaved))
 	}
 	for _, n := range p.Notes {
 		fmt.Fprintln(r.out, "note: "+n)

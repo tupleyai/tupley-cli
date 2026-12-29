@@ -185,6 +185,8 @@ type Status struct {
 	StatePaths       map[string]string `json:"statePaths,omitempty"`
 	PassphraseSource string            `json:"passphraseSource,omitempty"` // environment, workspace config, ~/.tupley/store.key, cloud or missing
 	Head             *meta.Head        `json:"head"`
+	// SecretsSaved says whether saves include secret files such as .env.
+	SecretsSaved bool `json:"secretsSaved"`
 	// Owner is false when another workspace has saved to the session since.
 	Owner   bool `json:"owner"`
 	Waiting int  `json:"waiting"` // save requests in the queue
@@ -209,6 +211,9 @@ func (a *App) Status(ctx context.Context, ws string) (Status, error) {
 		return st, err
 	}
 	st.Root = rootString(t)
+	if st.SecretsSaved, err = a.savesSecrets(t, cfg); err != nil {
+		return st, err
+	}
 	if st.PassphraseSource = "cloud"; t.cloud == nil {
 		if _, st.PassphraseSource, err = a.passphrase(t, cfg.Passphrase); err != nil {
 			return st, err

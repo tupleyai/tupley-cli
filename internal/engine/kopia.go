@@ -165,7 +165,11 @@ func (k *Kopia) Save(ctx context.Context, sources []Source, opts SaveOptions) (S
 	}
 	res, err := k.write(ctx, func(w repo.RepositoryWriter, out map[string]string) error {
 		for _, src := range sources {
-			entry, err := sourceEntry(src, secret)
+			hide := secret
+			if src.IncludeSecrets {
+				hide = nil
+			}
+			entry, err := sourceEntry(src, hide)
 			if err != nil {
 				return fmt.Errorf("%w: source %s: %w", ErrSource, src.Name, err)
 			}
