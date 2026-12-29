@@ -653,8 +653,9 @@ func TestRewindLinkedWorktree(t *testing.T) {
 	if !res.Git.Moved || res.Git.Head != two || git("rev-parse", "HEAD") != two || git("branch", "--show-current") != "topic" {
 		t.Errorf("--move-head: %+v, HEAD = %s on %s", res.Git, git("rev-parse", "HEAD"), git("branch", "--show-current"))
 	}
-	if read(filepath.Join(ws, "a")) != "2" || git("status", "--porcelain") != "" {
-		t.Errorf("a = %q, status %q", read(filepath.Join(ws, "a")), git("status", "--porcelain"))
+	// The hook file that init wrote may be untracked; tracked files must be clean.
+	if status := git("status", "--porcelain", "--untracked-files=no"); read(filepath.Join(ws, "a")) != "2" || status != "" {
+		t.Errorf("a = %q, status %q", read(filepath.Join(ws, "a")), status)
 	}
 	if !strings.Contains(git("reflog", "-3", "--format=%H"), three) {
 		t.Errorf("the commit that was left is not in the reflog:\n%s", git("reflog", "-3"))
