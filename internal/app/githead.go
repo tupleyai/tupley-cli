@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,11 +22,54 @@ type GitState struct {
 	Ahead    int    `json:"ahead"`    // commits that HEAD has and the step did not
 	Behind   int    `json:"behind"`   // commits that the step had and HEAD does not
 	Linked   bool   `json:"linked"`   // .git is a pointer: a linked worktree or a submodule
+	// Pushed is set if commits that HEAD would leave behind are on a remote-tracking
+	// branch. Others may have them, and a push without them is refused.
+	Pushed *Pushed `json:"pushed,omitempty"`
 	// Moved is true if --move-head put HEAD at StepHead, and From is where it was.
 	// NotMoved says why it was left alone.
 	Moved    bool   `json:"moved"`
 	From     string `json:"from,omitempty"`
 	NotMoved string `json:"notMoved,omitempty"`
+}
+
+// Pushed describes the commits after the step that are on a remote-tracking branch, as
+// far as this repository knows. No remote is asked.
+type Pushed struct {
+	Count   int    `json:"count"`
+	Commit  string `json:"commit"` // the newest of them
+	Subject string `json:"subject"`
+	Branch  string `json:"branch"` // one that has it, such as origin/main
+}
+
+func pushed(ctx context.Context, ws, from, head string) *Pushed {
+	list := func(args ...string) ([]string, error) {
+		out, err := workspace.Git(ctx, ws, false, append([]string{"rev-list", "--topo-order"}, args...)...)
+		return strings.Fields(out), err
+	}
+	all, err := list(head, "^"+from)
+	if err != nil || len(all) == 0 {
+		return nil
+	}
+	local, err := list(head, "^"+from, "--not", "--remotes")
+	if err != nil || len(local) == len(all) {
+		return nil
+	}
+	p := &Pushed{Count: len(all) - len(local)}
+	for _, c := range all {
+		if !slices.Contains(local, c) {
+			p.Commit = c
+			break
+		}
+	}
+	p.Subject, _ = workspace.Git(ctx, ws, false, "log", "-1", "--format=%s", p.Commit)
+	refs, _ := workspace.Git(ctx, ws, false, "for-each-ref", "--contains", p.Commit, "--format=%(refname:short)%(if)%(symref)%(then) %(end)", "refs/remotes")
+	for _, ref := range strings.Split(refs, "\n") {
+		if ref != "" && !strings.HasSuffix(ref, " ") { // not origin/HEAD, which only points to another
+			p.Branch = ref
+			break
+		}
+	}
+	return p
 }
 
 // gitState compares HEAD in ws with the one recorded in step. It returns nil if they
@@ -47,6 +91,7 @@ func gitState(ctx context.Context, ws string, step meta.Step) *GitState {
 				g.Ahead, _ = strconv.Atoi(f[1])
 			}
 		}
+		g.Pushed = pushed(ctx, ws, g.StepHead, g.Head)
 	}
 	return g
 }
@@ -72,10 +117,16 @@ func branchName(b string) string {
 	return "branch " + b
 }
 
+const notMovedPushed = "it would leave pushed commits behind, and nobody confirmed that"
+
 // moveHead puts HEAD and the index at the commit of step and leaves the files alone
 // (git reset). The commits that HEAD had stay in the reflog.
-func moveHead(ctx context.Context, ws string, g *GitState, step meta.Step) {
+func moveHead(ctx context.Context, ws string, g *GitState, step meta.Step, leavePushed bool) {
 	if g.NotMoved = cannotMoveHead(ctx, ws, g, step); g.NotMoved != "" {
+		return
+	}
+	if g.Pushed != nil && !leavePushed {
+		g.NotMoved = notMovedPushed
 		return
 	}
 	if _, err := workspace.Git(ctx, ws, true, "reset", "--quiet", g.StepHead); err != nil {

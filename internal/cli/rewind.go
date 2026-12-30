@@ -68,10 +68,10 @@ func (r *runner) rewindFlags(c *cobra.Command, step func([]string) (int, error))
 		if r.json && !o.Yes && !o.DryRun {
 			return errors.New("--json needs --yes or --dry-run")
 		}
-		o.Confirm = func(p app.RewindResult) (bool, error) {
-			r.printPlan(p, o.MoveHead)
-			fmt.Fprint(r.out, "Continue? [y/N] ")
-			line, err := bufio.NewReader(r.in).ReadString('\n')
+		in := bufio.NewReader(r.in)
+		ask := func(question string) (bool, error) {
+			fmt.Fprint(r.out, question+" [y/N] ")
+			line, err := in.ReadString('\n')
 			if err != nil && line == "" {
 				fmt.Fprintln(r.out)
 				if err == io.EOF {
@@ -81,6 +81,13 @@ func (r *runner) rewindFlags(c *cobra.Command, step func([]string) (int, error))
 			}
 			line = strings.ToLower(strings.TrimSpace(line))
 			return line == "y" || line == "yes", nil
+		}
+		o.Confirm = func(p app.RewindResult) (bool, error) {
+			r.printPlan(p, o.MoveHead)
+			return ask("Continue?")
+		}
+		o.ConfirmPushed = func(p app.Pushed) (bool, error) {
+			return ask(fmt.Sprintf("Move HEAD too, although %s? If not, only the files go back.", pushedText(p)))
 		}
 		res, err := r.app.Rewind(c.Context(), o)
 		if err != nil {
@@ -154,8 +161,26 @@ func (r *runner) printPlan(p app.RewindResult, moveHead bool) {
 			fmt.Fprintf(r.out, "  git: HEAD stays at %s: %s\n", commit(g.Head, g.Subject), g.NotMoved)
 		default:
 			fmt.Fprintf(r.out, "  git: HEAD moves from %s to %s\n", commit(g.Head, g.Subject), short(g.StepHead))
+			if g.Pushed != nil {
+				fmt.Fprintf(r.out, `    careful: %s. Moving HEAD does not take it back there; your branch
+    and the remote one then differ, and git refuses the next push. To take a pushed commit back,
+    add one that reverses it: answer no and run
+      git revert --no-edit %s..%s
+`, pushedText(*g.Pushed), short(g.StepHead), short(g.Head))
+			}
 		}
 	}
+}
+
+func pushedText(p app.Pushed) string {
+	where := p.Branch
+	if where == "" {
+		where = "a remote branch"
+	}
+	if p.Count == 1 {
+		return fmt.Sprintf("%s is already on %s", commit(p.Commit, p.Subject), where)
+	}
+	return fmt.Sprintf("%s, up to %s, are already on %s", count(p.Count, "commit"), commit(p.Commit, p.Subject), where)
 }
 
 // printGit says where HEAD is after a rewind, if it is not where the step had it.
@@ -186,12 +211,26 @@ func (r *runner) printGit(p app.RewindResult, moveHead bool) {
 	switch {
 	case g.NotMoved != "":
 		fmt.Fprintf(r.out, "  HEAD was left alone: %s\n", g.NotMoved)
+		if g.Pushed != nil {
+			r.printPushed(*g)
+		}
 	case g.StepHead == "":
 		fmt.Fprintf(r.out, "  only the files went back: %s\n", why)
 	case moveHead:
+	case g.Pushed != nil:
+		fmt.Fprintf(r.out, "  only the files went back: %s\n", why)
+		r.printPushed(*g)
 	default:
 		fmt.Fprintf(r.out, "  only the files went back: %s. To move HEAD too: git reset %s (or pass --move-head next time)\n", why, short(g.StepHead))
 	}
+}
+
+// printPushed says how to go on after the files went back and pushed commits stayed.
+func (r *runner) printPushed(g app.GitState) {
+	fmt.Fprintf(r.out, `  %s. The files are already as they were before, so to take it back
+  there too, commit them and push; that is what git revert does. To leave the commits
+  behind on this branch anyway: git reset %s
+`, pushedText(*g.Pushed), short(g.StepHead))
 }
 
 func short(id string) string {

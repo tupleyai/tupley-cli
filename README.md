@@ -297,7 +297,10 @@ tupley rewind 12 --dry-run  # only list what would change
   after the step stay. The command says which commit HEAD is at. `--move-head` moves
   HEAD and the index to the commit of the step with `git reset`, if the branch is the
   one the step was saved on. It never changes files, and it does nothing where `.git`
-  is a directory, because there the history goes back with the files.
+  is a directory, because there the history goes back with the files. If commits that
+  would be left behind are already on a remote-tracking branch, it says so, suggests
+  `git revert`, and asks about HEAD separately. With `--yes` HEAD then stays, and only
+  the files go back. It goes by what your repository knows and does not ask the remote.
 - Files that are written get the current time, so that build tools notice them.
 
 ### save

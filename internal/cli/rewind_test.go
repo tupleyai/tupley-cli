@@ -671,6 +671,97 @@ func TestRewindLinkedWorktree(t *testing.T) {
 	}
 }
 
+// HEAD does not leave a commit that is on a remote branch without a yes to just that.
+func TestMoveHeadPushed(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, noAgentEnv...)
+	origin, repo, ws := tempDir(t), tempDir(t), filepath.Join(tempDir(t), "wt")
+	gitIn := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
+		b, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	git := func(args ...string) string { t.Helper(); return gitIn(ws, args...) }
+	gitIn(origin, "init", "-q", "--bare")
+	gitIn(repo, "init", "-q", "-b", "main")
+	write(t, filepath.Join(repo, "a"), "1", 0o644)
+	gitIn(repo, "add", "a")
+	gitIn(repo, "commit", "-qm", "one")
+	gitIn(repo, "remote", "add", "origin", origin)
+	gitIn(repo, "worktree", "add", "-q", "-b", "topic", ws)
+	git("push", "-q", "origin", "topic")
+	one := git("rev-parse", "HEAD")
+	k := newTalk(t, m, "claude-code", ws, agentID)
+	m.ok(ws, "init")
+	k.call("toolu_1", func() {
+		write(t, filepath.Join(ws, "a"), "2", 0o644)
+		git("commit", "-qam", "two")
+		git("push", "-q", "origin", "topic")
+		write(t, filepath.Join(ws, "a"), "3", 0o644)
+		git("commit", "-qam", "three") // not pushed
+	})
+	three, two := git("rev-parse", "HEAD"), git("rev-parse", "HEAD~1")
+	is := func(what, a, head string) {
+		t.Helper()
+		if b, _ := os.ReadFile(filepath.Join(ws, "a")); string(b) != a || git("rev-parse", "HEAD") != head {
+			t.Errorf("%s: a = %q, HEAD = %s", what, b, git("rev-parse", "HEAD"))
+		}
+	}
+	again := func() {
+		t.Helper()
+		git("reset", "-q", "--hard", three)
+		m.ok(ws, "rewind", "2", "--yes", "--files-only")
+	}
+	onOrigin := two[:7] + ` "two" is already on origin/topic`
+	revert := "git revert --no-edit " + one[:7] + ".." + three[:7]
+	undo := []string{"rewind", "1", "--move-head"}
+
+	if out := m.ok(ws, append(undo, "--dry-run")...); !strings.Contains(out, onOrigin) || !strings.Contains(out, revert) {
+		t.Errorf("dry run:\n%s", out)
+	}
+	is("dry run", "3", three)
+
+	// --yes is no answer to a question that nobody saw.
+	out := m.ok(ws, append(undo, "--yes")...)
+	is("--yes", "1", three)
+	for _, want := range []string{"HEAD was left alone", onOrigin, "git revert", "git reset " + one[:7]} {
+		if !strings.Contains(out, want) {
+			t.Errorf("--yes does not say %q:\n%s", want, out)
+		}
+	}
+	// What it says there is true: committing the files takes the commits back.
+	git("commit", "-qam", "back")
+	if d := git("diff", one, "HEAD", "--", "a"); d != "" {
+		t.Errorf("after the commit:\n%s", d)
+	}
+
+	for _, c := range []struct{ name, in, a, head string }{
+		{"no to all", "n\n", "3", three},
+		{"no to HEAD", "y\nn\n", "1", three},
+		{"yes to both", "y\ny\n", "1", one},
+	} {
+		again()
+		if r := m.exec(ws, c.in, undo...); (r.code == 0) != (c.in != "n\n") {
+			t.Errorf("%s: exit %d\n%s%s", c.name, r.code, r.out, r.err)
+		}
+		is(c.name, c.a, c.head)
+	}
+	again()
+	if r := m.exec(ws, "y\n", undo...); r.code == 0 {
+		t.Errorf("no answer to the second question:\n%s", r.out)
+	}
+	is("no answer", "3", three)
+
+	// The revert that the plan names works.
+	git("revert", "--no-edit", one+".."+three)
+	is("revert", "1", git("rev-parse", "HEAD"))
+}
+
 // Where .git is a directory it is part of the step, so nothing is said about HEAD.
 func TestRewindGitSaysNothing(t *testing.T) {
 	m := newMachine(t, noAgentEnv...)

@@ -32,6 +32,11 @@ type RewindOptions struct {
 	TupleyBin string
 	// Confirm is asked before anything changes, unless Yes is set.
 	Confirm func(RewindResult) (bool, error)
+	// ConfirmPushed is asked after Confirm if MoveHead would leave pushed commits
+	// behind. If it is nil or says no, HEAD stays and the rest goes on. Yes does not
+	// answer it: whoever passed it may not know about the push.
+	ConfirmPushed func(Pushed) (bool, error)
+	leavePushed   bool // its answer
 }
 
 // RewindResult says what a rewind did, or with DryRun, what it would do.
@@ -305,6 +310,11 @@ func (a *App) Rewind(ctx context.Context, o RewindOptions) (r RewindResult, err 
 		} else if !yes {
 			return r, ErrNotConfirmed
 		}
+		if g := r.Git; o.MoveHead && g != nil && g.Pushed != nil && g.NotMoved == "" && o.ConfirmPushed != nil {
+			if o.leavePushed, err = o.ConfirmPushed(*g.Pushed); err != nil {
+				return r, err
+			}
+		}
 	}
 
 	unlock, err := lock(ctx, o.Workspace, true)
@@ -391,7 +401,7 @@ func (a *App) rewindTo(ctx context.Context, o RewindOptions, s *session, cfg con
 		r.ResumeCommand = ad.ResumeCommand(step.AgentSessionID)
 	}
 	if r.Git = gitState(ctx, o.Workspace, plan.target); r.Git != nil && o.MoveHead {
-		moveHead(ctx, o.Workspace, r.Git, plan.target)
+		moveHead(ctx, o.Workspace, r.Git, plan.target, o.leavePushed)
 	}
 	// The hook files are part of the workspace; an old step may not have them.
 	for _, name := range hookAgents(cfg) {
