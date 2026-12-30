@@ -203,11 +203,20 @@ func (r *runner) initCmd() *cobra.Command {
 			}
 			r.printNotSaved(res)
 			if res.LocalStore {
-				fmt.Fprint(r.out, `
+				disk, bucket := app.StoreElsewhere()
+				fmt.Fprintf(r.out, `
 Everything stays on this machine, in ~/.tupley/store. It is encrypted, but the key
 is next to it (~/.tupley/store.key), so that does not protect it from someone who
 can use your account.
-`)
+
+If your home directory is deleted or its disk fails, these steps are gone too. To
+store them on another disk or in your own bucket, begin a new history there, in this
+workspace, with one of
+  %s
+  %s
+It prints a passphrase to keep, and saves files such as .env only with
+--include-secrets. Steps made so far stay in ~/.tupley/store.
+`, disk, bucket)
 			}
 			if res.Hooks {
 				fmt.Fprint(r.out, `

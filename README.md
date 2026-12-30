@@ -176,6 +176,20 @@ The local store is encrypted, but its key is next to it, in `~/.tupley/store.key
 `TUPLEY_PASSPHRASE` is not used for this store. If you delete the key, the steps
 cannot be read any more.
 
+The store is in your home directory. If that is deleted, by an agent or by you, or its
+disk fails, the steps are gone too. To store them on another disk or in your own bucket,
+begin a new history there, in the workspace:
+
+```sh
+rm -r .tupley && tupley init --dir /Volumes/DISK/tupley      # Linux: a mount such as /mnt/DISK
+rm -r .tupley && tupley init --bucket s3://BUCKET/tupley     # or your own bucket
+```
+
+`init` then prints a passphrase to keep, and secret files such as `.env` are saved only
+with `--include-secrets`. The steps made so far stay in `~/.tupley/store`, and
+`tupley log ses_01... --dir ~/.tupley/store` still lists them. `init` and `doctor` say
+this too, as long as the default store is in use.
+
 To continue on another machine, use a bucket or Tupley Cloud (`tupley init --cloud`):
 
 ```sh

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -251,6 +252,17 @@ type Check struct {
 	Detail string `json:"detail"`
 }
 
+// StoreElsewhere returns the commands that make a workspace with the local store begin
+// a new history on another disk or in a bucket. The steps so far stay where they are.
+func StoreElsewhere() (disk, bucket string) {
+	mount := "/mnt/DISK"
+	if runtime.GOOS == "darwin" {
+		mount = "/Volumes/DISK"
+	}
+	const start = "rm -r .tupley && tupley init "
+	return start + "--dir " + mount + "/tupley", start + "--bucket s3://BUCKET/tupley"
+}
+
 // Doctor checks the configuration, the credentials and write access. Later
 // checks that depend on a failed one are left out.
 func (a *App) Doctor(ctx context.Context, ws string, root config.Root) []Check {
@@ -296,6 +308,11 @@ func (a *App) Doctor(ctx context.Context, ws string, root config.Root) []Check {
 		return rootString(t)
 	}()) {
 		return out
+	}
+	if a.isLocalStore(t) {
+		disk, _ := StoreElsewhere()
+		add("store location", nil, "in your home directory; if that is deleted or its disk fails, the steps are gone too. "+
+			"To store new steps elsewhere: "+disk)
 	}
 
 	// Where to try a write: in the session if there is one, else in the root.
