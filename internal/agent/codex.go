@@ -197,7 +197,10 @@ func (codex) InstallHooks(workspace, home, tupleyBin string) error {
 	if err != nil {
 		return err
 	}
-	return editHookFile(codexHooks(workspace), []string{"PostToolUse", "Stop"}, cmd)
+	return editHookFile(codexHooks(workspace), []hookEvent{
+		{"PreToolUse", "", beforeTimeout}, {"PostToolUse", "", hookTimeout}, // its matchers cannot say "all but these"
+		{"UserPromptSubmit", "", beforeTimeout}, {"Stop", "", hookTimeout},
+	}, cmd)
 }
 
 // CodexTrustNotice must be shown after InstallHooks, and again after a restore
@@ -219,7 +222,9 @@ func (codex) UninstallHooks(workspace, home string) error {
 }
 
 func (codex) ParseHook(stdin []byte) (HookEvent, error) {
-	ev, err := parseCommandHook("codex", stdin, map[string]string{"PostToolUse": TriggerTool, "Stop": TriggerStop})
+	ev, err := parseCommandHook("codex", stdin, map[string]string{
+		"PostToolUse": TriggerTool, "Stop": TriggerStop, "PreToolUse": TriggerBeforeCall, "UserPromptSubmit": TriggerBeforePrompt,
+	})
 	if err != nil {
 		return ev, err
 	}

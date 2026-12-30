@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -21,6 +22,9 @@ import (
 const (
 	// Seconds. The agent waits for the hook, and both agents default to 600.
 	hookTimeout = 120
+	// Before a call or a prompt a save is only an extra, so it gets less time. When
+	// it is over, both agents go on.
+	beforeTimeout = 30
 	// stdout must stay empty: Codex rejects plain text on Stop. The exit code
 	// must never be 2, which both agents read as "block" and which is also
 	// what a Go panic returns.
@@ -30,6 +34,21 @@ const (
 // HookAgentEnv tells `tupley save --hook` which agent is calling. It comes before
 // the command, so that v0.1 still recognises the line as its own.
 const HookAgentEnv = "TUPLEY_HOOK_AGENT"
+
+// hookEvent is an event to put a handler under.
+type hookEvent struct {
+	name    string
+	matcher string // which tools; "" for all
+	timeout int
+}
+
+// readOnlyTools never change a file of the workspace, so there is nothing to save
+// before them. A tool that is not listed may.
+var readOnlyTools = []string{
+	"Read", "Glob", "Grep", "LS", "NotebookRead", "WebFetch", "WebSearch", "ToolSearch", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode",
+	"TodoWrite", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "BashOutput", "KillShell", // Claude Code
+	"update_plan", "view_image", "request_user_input", // Codex
+}
 
 func hookCommand(agent, bin string) (string, error) {
 	if bin == "" || strings.ContainsFunc(bin, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
@@ -139,7 +158,7 @@ type commandHandler struct {
 // editHookFile puts exactly one tupley handler under each event, or removes
 // all of them when command is empty. The user's own hooks keep their position:
 // Codex ties hook trust to it.
-func editHookFile(path string, events []string, command string) error {
+func editHookFile(path string, events []hookEvent, command string) error {
 	data, err := os.ReadFile(path)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
@@ -168,15 +187,20 @@ func editHookFile(path string, events []string, command string) error {
 		}
 	}
 
-	var handler json.RawMessage
 	todo := events
-	if command != "" {
-		handler = encode(commandHandler{"command", command, hookTimeout, "Saving Tupley checkpoint"})
-	} else {
-		todo = append([]string(nil), hooks.keys...)
+	if command == "" {
+		todo = nil
+		for _, name := range hooks.keys {
+			todo = append(todo, hookEvent{name: name})
+		}
 	}
 	changed := false
-	for _, ev := range todo {
+	for _, e := range todo {
+		ev := e.name
+		var handler json.RawMessage
+		if command != "" {
+			handler = encode(commandHandler{"command", command, e.timeout, "Saving Tupley checkpoint"})
+		}
 		var groups []json.RawMessage
 		if raw, ok := hooks.vals[ev]; ok {
 			if json.Unmarshal(raw, &groups) != nil {
@@ -186,7 +210,7 @@ func editHookFile(path string, events []string, command string) error {
 				return bad(`"hooks.` + ev + `"`)
 			}
 		}
-		out, touched := editGroups(groups, handler)
+		out, touched := editGroups(groups, handler, e.matcher)
 		if !touched {
 			continue
 		}
@@ -221,9 +245,9 @@ func editHookFile(path string, events []string, command string) error {
 }
 
 // editGroups replaces the first tupley handler with handler and drops the
-// others, or appends a new group. A nil handler removes them all. Groups it
+// others, or appends a new group with the matcher. A nil handler removes them all. Groups it
 // cannot parse are kept as they are.
-func editGroups(groups []json.RawMessage, handler json.RawMessage) (out []json.RawMessage, changed bool) {
+func editGroups(groups []json.RawMessage, handler json.RawMessage, matcher string) (out []json.RawMessage, changed bool) {
 	placed := handler == nil
 	for _, g := range groups {
 		obj, err := parseObject(g)
@@ -259,6 +283,9 @@ func editGroups(groups []json.RawMessage, handler json.RawMessage) (out []json.R
 	}
 	if !placed {
 		group := &object{vals: map[string]json.RawMessage{}}
+		if matcher != "" {
+			group.set("matcher", encode(matcher))
+		}
 		group.set("hooks", encode([]json.RawMessage{handler}))
 		out = append(out, group.raw())
 		changed = true
@@ -321,11 +348,14 @@ func parseCommandHook(agent string, stdin []byte, events map[string]string) (Hoo
 		return HookEvent{}, fmt.Errorf("%s hook payload has a missing or invalid session_id %q", agent, p.SessionID)
 	}
 	ev := HookEvent{AgentSessionID: p.SessionID, Trigger: trigger, Cwd: p.Cwd}
-	if trigger == TriggerTool {
+	if trigger == TriggerTool || trigger == TriggerBeforeCall {
 		if p.ToolName == "" {
 			return HookEvent{}, fmt.Errorf("%s hook payload has no tool_name", agent)
 		}
 		ev.ToolName = p.ToolName
+	}
+	if trigger == TriggerBeforeCall && slices.Contains(readOnlyTools, p.ToolName) {
+		return HookEvent{}, fmt.Errorf("%w: %s changes no files", ErrUnsupportedEvent, p.ToolName)
 	}
 	return ev, nil
 }

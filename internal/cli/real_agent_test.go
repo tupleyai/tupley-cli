@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/tupleyai/tupley-cli/internal/meta"
 )
 
 // These tests run the real agent programs against a scripted model on the loopback
@@ -190,6 +192,9 @@ func TestRealAgent(t *testing.T) {
 				t.Logf("step %d %s %v %v %s", s.Step, s.Trigger, s.ToolCallIDs, s.ChangedFiles, s.SubagentID)
 				if s.Trigger == "tool" {
 					tools++
+					if s.CallFrom == 0 { // the hook before it did not run, or with another ID
+						t.Errorf("step %d does not know when its call began", s.Step)
+					}
 					id = s.AgentSessionID
 				}
 			}
@@ -233,6 +238,14 @@ func TestRealAgent(t *testing.T) {
 			run("NO-TOOLS: what did you do?", id)
 			if got := mod.saw(); agent == "claude-code" && !slices.Equal(got, []string{"OUT-1", "OUT-2", "OUT-3"}) || agent == "codex" && !slices.Equal(got, []string{"OUT-1", "OUT-2"}) {
 				t.Errorf("one of two calls: the model was sent %v", got)
+			}
+
+			// An edit by hand is saved before the agent gets the next prompt.
+			write(t, filepath.Join(ws, "one"), "by hand", 0o644)
+			run("NO-TOOLS: go on", id)
+			steps = rewindSteps(t, m, ws)
+			if i := slices.IndexFunc(steps, func(s meta.Step) bool { return s.Note == meta.NoteBeforePrompt }); i < 0 || !slices.Equal(steps[i].ChangedFiles, []string{"one"}) {
+				t.Errorf("no step before the prompt: %s", notes(steps))
 			}
 		})
 	}

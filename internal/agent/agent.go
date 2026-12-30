@@ -50,7 +50,7 @@ type Adapter interface {
 // HookEvent is the agent-independent form of a hook payload.
 type HookEvent struct {
 	AgentSessionID string
-	Trigger        string // "tool" | "stop"
+	Trigger        string // one of the Trigger constants
 	ToolName       string
 	Cwd            string
 	ToolCallID     string // as the transcript names the call; may be empty
@@ -63,6 +63,9 @@ type HookEvent struct {
 const (
 	TriggerTool = "tool"
 	TriggerStop = "stop"
+	// The agent is about to make a call, or to work on a prompt.
+	TriggerBeforeCall   = "before-call"
+	TriggerBeforePrompt = "before-prompt"
 )
 
 var (

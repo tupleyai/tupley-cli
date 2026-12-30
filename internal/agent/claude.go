@@ -26,7 +26,11 @@ const (
 )
 
 var (
-	claudeEvents = []string{"PostToolUse", "PostToolUseFailure", "Stop"}
+	claudeEvents = []hookEvent{
+		{"PreToolUse", "^(?!(" + strings.Join(readOnlyTools, "|") + ")$)", beforeTimeout},
+		{"PostToolUse", "", hookTimeout}, {"PostToolUseFailure", "", hookTimeout},
+		{"UserPromptSubmit", "", beforeTimeout}, {"Stop", "", hookTimeout},
+	}
 	// Below a workspace the key continues with "-" for the path separator.
 	claudeSubPattern     = regexp.MustCompile(`^-[A-Za-z0-9-]+$`)
 	claudeProjectDirName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -242,6 +246,7 @@ func (claudeCode) UninstallHooks(workspace, home string) error {
 func (claudeCode) ParseHook(stdin []byte) (HookEvent, error) {
 	ev, err := parseCommandHook("claude-code", stdin, map[string]string{
 		"PostToolUse": TriggerTool, "PostToolUseFailure": TriggerTool, "Stop": TriggerStop,
+		"PreToolUse": TriggerBeforeCall, "UserPromptSubmit": TriggerBeforePrompt,
 	})
 	if err != nil {
 		return ev, err

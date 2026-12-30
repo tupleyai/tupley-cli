@@ -352,6 +352,15 @@ func (r *runner) hook(ctx context.Context, ws string, req app.Request, async boo
 	if err != nil {
 		return err
 	}
+	if req.IsBefore() { // the agent is waiting, and it has to be now
+		ctx, cancel := context.WithTimeout(ctx, app.BeforeTimeout)
+		defer cancel()
+		step, err := r.app.SaveBefore(ctx, ws, req)
+		if step != nil {
+			fmt.Fprintf(r.out, "%s: saved step %d %s, %s uploaded, %d ms\n", step.SessionID, step.Step, step.Note, size(step.Summary.BytesUploaded), step.DurationMs)
+		}
+		return err
+	}
 	if err := app.Enqueue(ws, req); err != nil {
 		return err
 	}
@@ -501,7 +510,11 @@ func (r *runner) logCmd() *cobra.Command {
 				if s.RewoundFrom > 0 {
 					note = fmt.Sprintf("rewound to step %d", s.RewoundFrom)
 				}
-				row(w, s.Step, age(time.Since(s.CreatedAt)), s.Trigger, dash(s.ToolName),
+				trigger := s.Trigger
+				if s.Before() {
+					trigger = "before"
+				}
+				row(w, s.Step, age(time.Since(s.CreatedAt)), trigger, dash(s.ToolName),
 					fmt.Sprintf("+%d ~%d -%d", s.Summary.Added, s.Summary.Modified, s.Summary.Deleted), git, dash(note))
 			}
 			return w.Flush()
@@ -683,7 +696,7 @@ func (r *runner) hooksCmd() *cobra.Command {
 		}
 		var name string
 		sub := &cobra.Command{
-			Use: use, Short: strings.ToUpper(use[:1]) + use[1:] + " the hook that saves after every tool call", Args: cobra.NoArgs,
+			Use: use, Short: strings.ToUpper(use[:1]) + use[1:] + " the hooks that save a step for every tool call", Args: cobra.NoArgs,
 			RunE: func(c *cobra.Command, _ []string) error {
 				ws, err := r.workspace()
 				if err != nil {

@@ -292,8 +292,15 @@ func TestInitAgentFlags(t *testing.T) {
 	m.ok(ws2, "init", "--dir", tempDir(t), "--no-hooks")
 	m.ok(ws2, "hooks", "install", "--agent", "claude-code")
 	b, _ := os.ReadFile(settings)
-	if !strings.Contains(string(b), "Bash(ls)") || strings.Count(string(b), "save --hook") != 3 {
+	if !strings.Contains(string(b), "Bash(ls)") || strings.Count(string(b), "save --hook") != 5 {
 		t.Errorf("settings: %s", b)
+	}
+	// Those of v0.2, which had none before a call, become complete with hooks install.
+	write(t, settings, `{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"TUPLEY_HOOK_AGENT=claude-code '/old/tupley' save --hook >/dev/null || exit 1","timeout":120,"statusMessage":"Saving Tupley checkpoint"}]}]}}`, 0o644)
+	m.ok(ws2, "hooks", "install", "--agent", "claude-code")
+	b, _ = os.ReadFile(settings)
+	if s := string(b); strings.Contains(s, "/old/") || strings.Count(s, "save --hook") != 5 || !strings.Contains(s, "PreToolUse") {
+		t.Errorf("settings after an update: %s", b)
 	}
 }
 

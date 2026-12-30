@@ -196,6 +196,7 @@ func (a *App) saveOnce(ctx context.Context, ws string, reqs []Request, mayTrust 
 		}
 	}
 	describe(&step, reqs, prev)
+	step.CallFrom = callFrom(ws, reqs)
 
 	secrets, err := a.savesSecrets(t, cfg)
 	if err != nil {

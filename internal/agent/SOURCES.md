@@ -35,6 +35,11 @@ Docs describe version 2.1.349; the binary inspected locally is 2.1.217.
 | `claude --resume <id>`, headless `claude -p --resume <id> "prompt"` | [docs] | https://code.claude.com/docs/en/sessions.md |
 | Resume by ID searches the current project first, then every project, and needs exactly one match. Before 2.1.223 it searched only the current project and its worktrees | [docs] | https://code.claude.com/docs/en/agent-sdk/sessions.md |
 
+| `PreToolUse` runs before every call, with `tool_name` and `tool_use_id`; `UserPromptSubmit` before a prompt is processed, also for scheduled tasks and messages of background subagents | [docs] | https://code.claude.com/docs/en/hooks.md, read on 2026-12-29 |
+| Exit 2 blocks the call or the prompt. Any other exit code and a timeout do not, unless the hook sets `onFailure: "block"`. Plain text on stdout of `UserPromptSubmit` is added to the context, so it must stay empty | [docs] | same page |
+| A matcher with other characters than letters, digits, `_`, `-`, spaces, `,` and `\|` is a JavaScript regular expression, so "all tools but these" can be said with `(?!...)` | [docs] [local] | same page; Claude Code 2.1.217 |
+| `tool_use_id` is the same in `PreToolUse` and `PostToolUse` of a call, and `UserPromptSubmit` also fires with `claude -p` | [local] | Claude Code 2.1.217 with a scripted model server, `TestRealAgent` |
+
 ## Codex CLI
 
 Source read at tag `rust-v0.180.0` (2026-12-23).
@@ -47,6 +52,8 @@ Source read at tag `rust-v0.180.0` (2026-12-23).
 | Hooks: `.codex/hooks.json` (trusted projects only) or `$CODEX_HOME/hooks.json`, same shape as Claude Code | [docs] | https://learn.chatgpt.com/docs/hooks.md |
 | Non-managed hooks are skipped until the user trusts them (`/hooks`), or the run uses `--dangerously-bypass-hook-trust` | [docs] | same page |
 | `PostToolUse` also runs after failed shell commands; hosted tools such as WebSearch do not fire it | [docs] | same page |
+| `PreToolUse` and `UserPromptSubmit` exist, with the same fields and blocking rules as in Claude Code: exit 2 or a decision on stdout blocks, "a `PreToolUse` error, timeout, or malformed response can let the tool run". `PreToolUse` covers shell commands, `apply_patch`, MCP and other local tools, not hosted ones. `UserPromptSubmit` adds plain text on stdout to the context | [docs] | same page, read on 2026-12-29 |
+| Both fire in `codex exec`, and `tool_use_id` is the same before and after a call, also for commands inside a code-mode script | [local] | codex-cli 0.180.0-alpha.5.1 with a scripted model server, `TestRealAgent` |
 | `Stop` treats plain text on stdout as invalid; exit 2 makes Codex continue | [docs] | same page |
 | Default timeout 600 s; a synchronous hook holds the agent | [docs] | same page |
 | Files are `sessions/YYYY/MM/DD/rollout-<timestamp>-<thread-id>.jsonl` (reverted threads add `_<rollout-id>`). They are not keyed by workspace; sessions of all projects sit together | [source] | `codex-rs/rollout/src/rollout_file_name.rs`, `list.rs` |

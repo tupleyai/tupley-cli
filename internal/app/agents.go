@@ -21,7 +21,7 @@ type StatePath struct {
 // HookEvent is what the CLI needs to know about one hook call.
 type HookEvent struct {
 	AgentSessionID string
-	Trigger        string // "tool" or "stop"
+	Trigger        string // "tool", "stop", or one of the two below
 	ToolName       string
 	Cwd            string
 	ToolCallID     string // as the agent's transcript names the call
@@ -30,6 +30,13 @@ type HookEvent struct {
 	// conversation that this event is about. Nil when that cannot be told.
 	Written func() bool
 }
+
+// Triggers of a HookEvent for a save before something happens. No step has them;
+// see SaveBefore.
+const (
+	TriggerBeforeCall   = "before-call"
+	TriggerBeforePrompt = "before-prompt"
+)
 
 // ErrIgnoreEvent is returned by ParseHook for a valid payload that is not a
 // reason to save. The hook call then ends successfully without a save.

@@ -23,6 +23,9 @@ type Engine interface {
 	Restore(ctx context.Context, snapshotID string, targets map[string]string, opts RestoreOptions) error
 	// Revert makes the directory target match a snapshot, in place.
 	Revert(ctx context.Context, snapshotID, target string, opts RevertOptions) (RevertResult, error)
+	// Unchanged reports whether a save of target would find every file as the snapshot
+	// has it, going by names, sizes, times and modes. False means "maybe not".
+	Unchanged(ctx context.Context, snapshotID, target string, ignoreRules []string, secrets bool) (bool, error)
 	// SnapshotDir lists a directory of a snapshot, "" for its root. The error is
 	// ErrNotInSnapshot if there is none.
 	SnapshotDir(ctx context.Context, snapshotID, dir string) ([]DirItem, error)

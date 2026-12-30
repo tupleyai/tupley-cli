@@ -90,10 +90,20 @@ snapshot API. What has and has not been run is in [What is tested](#what-is-test
 - Undo covers the workspace and the conversation, nothing else. Pushed commits, API
   calls, database writes, files elsewhere on the disk and running processes are not
   undone.
-- Changes are saved after a tool call or when the agent stops. If you edit a file
-  yourself in between, your edit becomes part of the next step, and undoing that
-  step takes it back too. The list you confirm shows it, and the state before the
-  undo stays available as a step.
+- Steps are saved after a tool call, when the agent stops and, with Claude Code and
+  Codex, before a call or a prompt if a file changed since the last step. So an edit of
+  yours between two calls gets a step of its own, `undo` of the next call keeps it, and
+  `tupley log` shows it as "before". What this does not cover:
+  - An edit while a call is running becomes part of the step of that call.
+  - OpenCode, and hooks from before v0.3, save only after a call. There your edit
+    becomes part of the next step, and undoing that step takes it back too. To get the
+    new hooks in an existing workspace, run `tupley hooks install` (with
+    `--agent codex` or `--agent claude-code` for a second agent). Codex then asks you
+    to trust them.
+  - If the save before a call fails or takes longer than 25 seconds, the call goes on
+    without it. The reason is in `~/.tupley/logs/hook.log`.
+  - Undo of a call also takes back what you edited after it. The list you confirm shows
+    it, and the state before the undo stays available as a step.
 - Ignored files such as `node_modules` are not saved, so undo does not bring them
   back. Secret files such as `.env` are saved when the steps stay on this machine
   (the default, `~/.tupley/store`), and undo brings them back. With `--dir`,
@@ -220,7 +230,9 @@ current directory. For `restore` it is always the current directory.
 
 `init` detects the agent, or takes `--agent NAME` (`claude-code`, `codex`,
 `opencode` or `generic`), and installs a hook that saves after every tool call and
-when the agent stops. It prints which files it changed. Without `--agent`, the hooks
+when the agent stops. For Claude Code and Codex it also runs before a call that may
+change files and before a prompt, and saves a step then only if something changed since
+the last one; otherwise nothing is stored. It prints which files it changed. Without `--agent`, the hooks
 of Claude Code and Codex are both installed if both agents are on this machine, and
 each step belongs to the agent whose hook made it. With `--agent`, only that one is.
 `--no-hooks` leaves the agent's
@@ -298,6 +310,10 @@ echo '{"toolName":"Bash"}' | tupley save --hook
 
 `--hook` is for agents. It reads the hook payload on stdin, prints nothing and
 always exits with 0. Failures are written to `~/.tupley/logs/hook.log`.
+
+The hook before a call never stops the call, whatever happens: it exits with 0, or with
+1 if `tupley` is gone, which both agents take as "go on". It gives up after 25 seconds,
+and the agents end it after 30.
 
 A hook waits up to 0.3 seconds after a tool call, and up to 2 seconds after the
 agent stopped, for Claude Code or Codex to finish writing the conversation.
@@ -429,6 +445,10 @@ A hook call on a workspace of 300 small files with the local store takes about 1
 on an M-series Mac, the same as in v0.1: finishing a step's conversation costs nothing
 when saving, because it is worked out when you go back. `TUPLEY_TRACE=1`
 prints every S3 request.
+
+Since v0.3 a call has a second hook, before it. With nothing to save it takes about 115
+ms with 400 files and 145 ms with 20,000, and about 0.3 and 0.6 seconds if you had
+edited a file (median of 10 to 15 calls, local store, Apple M3 Max).
 
 ## Adding an agent
 

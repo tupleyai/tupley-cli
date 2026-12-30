@@ -91,24 +91,44 @@ func unsavedSecrets(ws string, step meta.Step) (all, missing []string) {
 	return all, missing
 }
 
-// lastUndoable finds the step that undo takes back.
-func lastUndoable(ctx context.Context, s *session, head int) (meta.Step, error) {
+// lastUndoable finds the step that undo takes back. Between are steps after it that
+// hold changes which no call made.
+func lastUndoable(ctx context.Context, s *session, head int) (undone meta.Step, between []int, err error) {
 	for n := head; n > 1; {
 		step, err := s.meta.Step(ctx, n)
 		if err != nil {
-			return step, err
+			return step, nil, err
 		}
 		changed := step.Summary.Added+step.Summary.Modified+step.Summary.Deleted > 0
 		switch {
 		case step.RewoundFrom > 0 && step.RewoundFrom < n:
 			n = step.RewoundFrom // everything between was undone already
+			between = nil
+		case step.Before():
+			between = append(between, n)
+			n--
 		case step.Note == meta.NoteBeforeRewind, step.Trigger != "tool" && !changed:
 			n--
 		default:
-			return step, nil
+			return step, between, nil
 		}
 	}
-	return meta.Step{}, ErrNothingToUndo
+	return meta.Step{}, nil, ErrNothingToUndo
+}
+
+// stateBefore finds the step with the files as they were when the calls of a step
+// began. That is the one before it, unless other calls ran at the same time: then
+// the hook before one of those may have saved half of what this call did.
+func stateBefore(ctx context.Context, s *session, step meta.Step) (int, error) {
+	n := step.Step - 1
+	for ; step.CallFrom > 0 && n > step.CallFrom; n-- {
+		if b, err := s.meta.Step(ctx, n); err != nil {
+			return 0, err
+		} else if !b.Before() {
+			break
+		}
+	}
+	return n, nil
 }
 
 // conversationSource says which step has the conversation to go back to.
@@ -132,11 +152,17 @@ func (a *App) planRewind(ctx context.Context, s *session, o RewindOptions, r *Re
 	p.head, r.HeadStep = head.Step, head.Step
 	n := o.Step
 	if n == 0 {
-		undone, err := lastUndoable(ctx, s, head.Step)
+		undone, between, err := lastUndoable(ctx, s, head.Step)
 		if err != nil {
 			return p, err
 		}
-		r.Undone, n = &undone, undone.Step-1
+		r.Undone = &undone
+		if n, err = stateBefore(ctx, s, undone); err != nil {
+			return p, err
+		}
+		for _, b := range between {
+			r.Notes = append(r.Notes, fmt.Sprintf("step %d has changes that were made after that call, maybe by you; they go back too", b))
+		}
 	}
 	if p.target, _, err = pickStep(ctx, s, n); err != nil {
 		return p, err
@@ -150,18 +176,25 @@ func (a *App) planRewind(ctx context.Context, s *session, o RewindOptions, r *Re
 		p.conv = &conversationSource{step, before}
 		r.Agent, r.AgentSessionID = step.Agent, step.AgentSessionID
 	}
+	// A step before a call has the conversation of the step before it.
+	last := p.target
+	for last.Before() && last.Step > 1 {
+		if last, err = s.meta.Step(ctx, last.Step-1); err != nil {
+			return p, err
+		}
+	}
 	switch u := r.Undone; {
-	case u != nil && u.AgentSessionID != "" && (u.AgentSessionID != p.target.AgentSessionID || u.Agent != p.target.Agent):
+	case u != nil && u.AgentSessionID != "" && (u.AgentSessionID != last.AgentSessionID || u.Agent != last.Agent):
 		of(*u, u.Trigger == "tool") // the first call of a conversation
-	case p.target.AgentSessionID != "":
-		of(p.target, false)
+	case last.AgentSessionID != "" && !last.Before():
+		of(last, false)
 	default: // before the first call: the conversation that came next
 		for n := p.target.Step + 1; n <= min(head.Step, p.target.Step+50); n++ {
 			step, err := s.meta.Step(ctx, n)
 			if err != nil {
 				return p, err
 			}
-			if step.AgentSessionID != "" {
+			if step.AgentSessionID != "" && !step.Before() {
 				of(step, step.Trigger == "tool")
 				break
 			}

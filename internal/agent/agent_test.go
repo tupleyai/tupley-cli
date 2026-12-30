@@ -337,8 +337,8 @@ func TestCommandHooks(t *testing.T) {
 		file   string
 		events []string
 	}{
-		{claudeCode{}, ".claude/settings.local.json", []string{"PostToolUse", "PostToolUseFailure", "Stop"}},
-		{codex{}, ".codex/hooks.json", []string{"PostToolUse", "Stop"}},
+		{claudeCode{}, ".claude/settings.local.json", []string{"PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "Stop"}},
+		{codex{}, ".codex/hooks.json", []string{"PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"}},
 	} {
 		for name, initial := range map[string]string{"missing": "", "empty object": "{}", "blank": " \n", "existing": userHooks} {
 			t.Run(c.a.Name()+"/"+name, func(t *testing.T) {
@@ -522,6 +522,15 @@ func TestParseHook(t *testing.T) {
 			HookEvent{AgentSessionID: "abc123", Trigger: "tool", ToolName: "Bash", Cwd: "/Users/..."}, nil},
 		{"claude stop", claudeCode{}, `{"session_id":"abc123","transcript_path":"~/.claude/projects/.../00893aaf-19fa-41d2-8238-13269b9b3ca0.jsonl","cwd":"/Users/...","permission_mode":"default","hook_event_name":"Stop","stop_hook_active":true,"last_assistant_message":"I've completed the refactoring. Here's a summary...","background_tasks":[],"session_crons":[]}`,
 			HookEvent{AgentSessionID: "abc123", Trigger: "stop", ToolName: "", Cwd: "/Users/..."}, nil},
+		{"claude before", claudeCode{}, `{"session_id":"abc123","cwd":"/w","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"toolu_01"}`,
+			HookEvent{AgentSessionID: "abc123", Trigger: "before-call", ToolName: "Bash", Cwd: "/w"}, nil},
+		{"claude before a tool that reads", claudeCode{}, `{"session_id":"abc123","cwd":"/w","hook_event_name":"PreToolUse","tool_name":"Read","tool_use_id":"toolu_01"}`, HookEvent{}, ErrUnsupportedEvent},
+		{"claude prompt", claudeCode{}, `{"session_id":"abc123","cwd":"/w","hook_event_name":"UserPromptSubmit","prompt":"clean up"}`,
+			HookEvent{AgentSessionID: "abc123", Trigger: "before-prompt", Cwd: "/w"}, nil},
+		{"codex before", codex{}, `{"session_id":"` + sid + `","transcript_path":null,"cwd":"/w","hook_event_name":"PreToolUse","model":"m","permission_mode":"default","turn_id":"t1","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"call_1"}`,
+			HookEvent{AgentSessionID: sid, Trigger: "before-call", ToolName: "Bash", Cwd: "/w"}, nil},
+		{"codex prompt", codex{}, `{"session_id":"` + sid + `","transcript_path":null,"cwd":"/w","hook_event_name":"UserPromptSubmit","model":"m","permission_mode":"default","turn_id":"t1","prompt":"p"}`,
+			HookEvent{AgentSessionID: sid, Trigger: "before-prompt", Cwd: "/w"}, nil},
 		{"claude other event", claudeCode{}, `{"session_id":"abc123","cwd":"/Users/...","hook_event_name":"SessionEnd","reason":"other"}`, HookEvent{}, ErrUnsupportedEvent},
 		{"claude hostile id", claudeCode{}, `{"session_id":"../../x","cwd":"/w","hook_event_name":"Stop"}`, HookEvent{}, nil},
 		{"claude no tool", claudeCode{}, `{"session_id":"abc123","cwd":"/w","hook_event_name":"PostToolUse"}`, HookEvent{}, nil},

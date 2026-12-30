@@ -125,6 +125,10 @@ func savedFor(b app.Between) string {
 		return fmt.Sprintf("undo or rewind to step %d", b.RewoundFrom)
 	case b.Note == meta.NoteBeforeRewind:
 		return "saved before an undo or rewind"
+	case b.Note == meta.NoteBeforeCall && b.ToolName != "":
+		return "saved before a call of " + b.ToolName
+	case b.Note == meta.NoteBeforeCall, b.Note == meta.NoteBeforePrompt:
+		return "saved " + b.Note
 	case b.Trigger == "stop":
 		return "saved when the agent stopped"
 	case b.Trigger == "tool" && b.Coalesced > 1:

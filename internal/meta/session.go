@@ -69,13 +69,27 @@ type Step struct {
 
 	// Secrets says that the workspace snapshot has the secret files, such as .env.
 	Secrets bool `json:"secrets,omitempty"`
+
+	// Since v0.3.
+
+	// CallFrom is the latest step there was when the call of this step began. A step
+	// between the two was saved while the call was running.
+	CallFrom int `json:"callFrom,omitempty"`
 }
 
 // Notes of steps that Tupley makes by itself.
 const (
 	NoteBeforeRewind = "before rewind"
 	NoteBaseline     = "before the first call"
+	// Saved by the hooks that run before a call and before a prompt, if the files
+	// were not as the latest step had them: somebody else changed them since.
+	NoteBeforeCall   = "before a call"
+	NoteBeforePrompt = "before a prompt"
 )
+
+// Before reports whether the step was saved before a call or a prompt and not after
+// one. Its trigger is "manual", since older versions and the Cloud know no other.
+func (s Step) Before() bool { return s.Note == NoteBeforeCall || s.Note == NoteBeforePrompt }
 
 // StatePath says where a state snapshot came from.
 type StatePath struct {

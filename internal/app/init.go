@@ -269,6 +269,13 @@ func joinNotices(a, b string) string {
 	return a + "\n" + b
 }
 
+func hookMoments(agent AgentAdapter) string {
+	if agent.Name() == "claude-code" || agent.Name() == "codex" {
+		return "before and after tool calls"
+	}
+	return "after every tool call"
+}
+
 // setHooks installs or removes the hook and says in one line what happened to
 // which file.
 func (a *App) setHooks(ws string, cfg *config.Workspace, agent AgentAdapter, bin string, install bool) (change, notice string, err error) {
@@ -291,9 +298,9 @@ func (a *App) setHooks(ws string, cfg *config.Workspace, agent AgentAdapter, bin
 			change = "there was no " + agent.Name() + " hook in " + file
 		}
 	case statErr != nil:
-		change = "created " + file + " with the " + agent.Name() + " hook, which runs `" + bin + " save --hook` after every tool call"
+		change = "created " + file + " with the " + agent.Name() + " hook, which runs `" + bin + " save --hook` " + hookMoments(agent)
 	case install:
-		change = "added the " + agent.Name() + " hook to " + file + ", which runs `" + bin + " save --hook` after every tool call"
+		change = "added the " + agent.Name() + " hook to " + file + ", which runs `" + bin + " save --hook` " + hookMoments(agent)
 	case afterErr != nil:
 		change = "deleted " + file + ", which held only the " + agent.Name() + " hook"
 	default:
