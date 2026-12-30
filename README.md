@@ -672,6 +672,16 @@ HEAD and the index of Git the same as before. The output is in
 the hooks were trusted with `--dangerously-bypass-hook-trust`, and Codex was allowed to
 write to `.git`, because its sandbox does not let `git checkout` do that by default.
 
+On the same day and with the same programs,
+[`codex-v0.3-undo.sh`](testdata/real-run/codex-v0.3-undo.sh) made another session with three
+tool calls. The third renamed a dictionary and wrote `report.txt`; before it, a script had
+edited another file by hand. `tupley undo` took files and conversation back to the step
+before that call and kept the edit. The resumed model, asked from memory, said that it had
+made two files, that the dictionary still had its old name and that it had not made
+`report.txt`, which is what was on disk. The output is in
+[`codex-v0.3-undo.txt`](testdata/real-run/codex-v0.3-undo.txt). The hooks were trusted by
+the same flag.
+
 By hand on 2026-12-27 with v0.2, with the real Codex CLI 0.180.0-alpha.5.1 and its default
 model, on one Mac: [`codex-undo.sh`](testdata/real-run/codex-undo.sh) made three tool calls, the
 last a shell command that changed four files, then `tupley undo`, a resume,
@@ -696,22 +706,26 @@ earlier conversation to the server.
 Never run:
 
 - a session with the real Claude model;
-- v0.3 with the real Codex model, beyond the one short session above: taking the
-  conversation back and resuming it (that was run with v0.2), calls in parallel, and the
-  alert;
+- v0.3 with the real Codex model, beyond the two short sessions above: `rewind` (that was
+  run with v0.2), calls in parallel, and the alert;
 - a history of more than 5000 steps, and large workspaces with a long history;
 - interactive Codex, its `/hooks` trust dialog, and Codex sessions with subagents;
 - undo in a workspace of the Claude or Codex desktop app;
-- v0.2 and v0.3 against the live Tupley Cloud, and `review`, `history` and `recover` on a
-  real bucket;
+- v0.3 against the live Tupley Cloud, `review`, `history` and `recover` included, and those
+  three on a real bucket;
 - OpenCode itself. Its adapter follows the documentation and source;
 - a hosted sandbox provider, and Linux on arm64 beyond compiling for it;
 - the real agents on Linux. The runs with Claude Code and Codex above were on macOS.
 
-By hand against the live Tupley Cloud (api.tupley.ai) on 2026-12-27, with the
-released v0.1.1 binary installed by `install.sh`: init, three saves, restore of the
-last and of an earlier step, and a check that one session's credentials cannot
-list, read or write another session's prefix or delete anything.
+By hand against the live Tupley Cloud (api.tupley.ai) on 2026-12-27, with v0.2.0: init,
+saves from hook calls, undo, restore of an earlier step on a clean machine, and the
+timeline routes for files, changes and conversation. The hook calls came from a script, not
+from a running agent.
+
+By hand against the live Tupley Cloud on 2026-12-27, with the released v0.1.1 binary
+installed by `install.sh`: init, three saves, restore of the last and of an earlier step,
+and a check that one session's credentials cannot list, read or write another session's
+prefix or delete anything.
 
 `make test` runs everything offline, including an end-to-end test against an
 in-memory S3 server. To run that test against a real bucket as well:
