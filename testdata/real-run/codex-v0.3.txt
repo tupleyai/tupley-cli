@@ -1,0 +1,245 @@
+
+$ git status --short
+?? config/
+
+$ tupley init --agent codex
+ses_01MB2KC502M0675K0XA2ZH4WFE is ready
+  workspace  /tmp/demo/shop
+  storage    file:///tmp/demo/home/.tupley/store
+  agent      codex
+- wrote /tmp/demo/shop/.tupley (configuration, kept out of git and checkpoints)
+- session data at file:///tmp/demo/home/.tupley/store/sessions/ses_01MB2KC502M0675K0XA2ZH4WFE
+- created /tmp/demo/shop/.codex/hooks.json with the codex hook, which runs `/usr/local/bin/tupley save --hook` before and after tool calls
+- saved the workspace as it is now as step 1
+Codex skips new hooks until you trust them. Start codex in this workspace, trust the project, then open /hooks and trust the Tupley hooks. For unattended runs where you control the hook files, pass these flags to every codex command instead: --dangerously-bypass-hook-trust -c 'projects={"/tmp/demo/shop"={trust_level="trusted"}}'
+- secret files such as .env are saved too, because the steps stay on this machine (--no-secrets leaves them out)
+
+Everything stays on this machine, in ~/.tupley/store. It is encrypted, but the key
+is next to it (~/.tupley/store.key), so that does not protect it from someone who
+can use your account.
+
+If your home directory is deleted or its disk fails, these steps are gone too. To
+store them on another disk or in your own bucket, begin a new history there, in this
+workspace, with one of
+  rm -r .tupley && tupley init --dir /Volumes/DISK/tupley
+  rm -r .tupley && tupley init --bucket s3://BUCKET/tupley
+It prints a passphrase to keep, and saves files such as .env only with
+--include-secrets. Steps made so far stay in ~/.tupley/store.
+
+Use your agent as usual: every tool call becomes a step. Then:
+  tupley log          list the steps
+  tupley undo         take back the last tool call, files and conversation
+  tupley rewind <n>   go back to step n
+
+$ codex exec -C /tmp/demo/shop --ignore-user-config -s workspace-write -c 'sandbox_workspace_write.writable_roots=["/tmp/demo/shop/.git"]' -c 'approval_policy="never"' --web-search disabled --effort low --dangerously-bypass-hook-trust -c 'projects={"/tmp/demo/shop"={trust_level="trusted"}}' 'Do exactly this, one tool call at a time, and wait for each result before the next call: 1. run this shell command: rm config/local.json 2. create hello.py with the line print("hello"), using apply_patch; 3. run this shell command: git checkout -- . Do nothing else, do not look at any file, and then answer with one short sentence.'
+Reading additional input from stdin. Close stdin to start the turn.
+OpenAI Codex v0.180.0-alpha.5.1
+--------
+workdir: /tmp/demo/shop
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR, /tmp/demo/shop/.git]
+reasoning effort: low
+reasoning summaries: none
+session id: 01a2c536-1717-7eb0-8ce5-a5d507e6a3f3
+--------
+user
+Do exactly this, one tool call at a time, and wait for each result before the next call: 1. run this shell command: rm config/local.json 2. create hello.py with the line print("hello"), using apply_patch; 3. run this shell command: git checkout -- . Do nothing else, do not look at any file, and then answer with one short sentence.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+codex
+I’ll run the three steps in order and wait for each result.
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'rm config/local.json' in /tmp/demo/shop
+ succeeded in 0ms:
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+apply patch
+patch: completed
+/tmp/demo/shop/hello.py
+diff --git a/hello.py b/hello.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..11b15b1a4584b08fa423a57964bdbf018b0da0d5
+--- /dev/null
++++ b/hello.py
+@@ -0,0 +1 @@
++print("hello")
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'git checkout -- .' in /tmp/demo/shop
+ succeeded in 0ms:
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+All three steps completed successfully.
+hook: Stop
+hook: Stop Completed
+tokens used
+4,115
+All three steps completed successfully.
+
+# edited app.py by hand after the step of hello.py was saved
+
+$ tupley log
+STEP  AGE  TRIGGER  TOOL         CHANGES    GIT           NOTE
+6     6s   stop     -            +0 ~0 -0   main@37b3133  -
+5     9s   tool     Bash         +0 ~2 -0   main@37b3133  -
+4     9s   before   Bash         +0 ~1 -0   main@37b3133  before a call
+3     12s  tool     apply_patch  +1 ~0 -0   main@37b3133  -
+2     15s  tool     Bash         +0 ~0 -1   main@37b3133  -
+1     24s  manual   -            +31 ~0 -0  main@37b3133  before the first call
+
+$ cat app.py
+def total(prices):
+    return sum(prices)
+
+$ tupley undo --files-only --yes
+rewound to step 4: 2 files changed, conversation left as it is
+  app.py, .git/index
+saved as step 8; to get back what you had: tupley rewind 7
+
+$ cat app.py
+def total(prices):
+    return sum(prices)
+
+# my own edit, never committed
+
+# A second edit by hand, between two prompts:
+
+$ cat README.md
+# shop
+Prices are in euros.
+
+$ codex exec -C /tmp/demo/shop --ignore-user-config -s workspace-write -c 'sandbox_workspace_write.writable_roots=["/tmp/demo/shop/.git"]' -c 'approval_policy="never"' --web-search disabled --effort low --dangerously-bypass-hook-trust -c 'projects={"/tmp/demo/shop"={trust_level="trusted"}}' resume 01a2c536-1717-7eb0-8ce5-a5d507e6a3f3 'Do exactly this, one tool call at a time: 1. create bye.py with the line print("bye"), using apply_patch; 2. run this shell command: python3 bye.py Do nothing else, and then answer with one short sentence.'
+Reading additional input from stdin. Close stdin to start the turn.
+OpenAI Codex v0.180.0-alpha.5.1
+--------
+workdir: /tmp/demo/shop
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR, /tmp/demo/shop/.git]
+reasoning effort: low
+reasoning summaries: none
+session id: 01a2c536-1717-7eb0-8ce5-a5d507e6a3f3
+--------
+user
+Do exactly this, one tool call at a time: 1. create bye.py with the line print("bye"), using apply_patch; 2. run this shell command: python3 bye.py Do nothing else, and then answer with one short sentence.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+codex
+I’ll create `bye.py` and then run it.
+hook: PreToolUse
+hook: PreToolUse Completed
+apply patch
+patch: completed
+/tmp/demo/shop/bye.py
+diff --git a/bye.py b/bye.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..96e555d4fb41896060badccfdaf425333a34f6ea
+--- /dev/null
++++ b/bye.py
+@@ -0,0 +1 @@
++print("bye")
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'python3 bye.py' in /tmp/demo/shop
+ succeeded in 0ms:
+bye
+
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+Created and ran `bye.py`, which printed `bye`.
+hook: Stop
+hook: Stop Completed
+tokens used
+4,453
+Created and ran `bye.py`, which printed `bye`.
+
+$ tupley log
+STEP  AGE  TRIGGER  TOOL         CHANGES    GIT           NOTE
+12    6s   stop     -            +0 ~0 -0   main@37b3133  -
+11    9s   tool     Bash         +0 ~0 -0   main@37b3133  -
+10    11s  tool     apply_patch  +1 ~0 -0   main@37b3133  -
+9     14s  before   -            +0 ~1 -0   main@37b3133  before a prompt
+8     19s  manual   -            +0 ~2 -0   main@37b3133  rewound to step 4
+7     19s  manual   -            +0 ~0 -0   main@37b3133  before rewind
+6     26s  stop     -            +0 ~0 -0   main@37b3133  -
+5     29s  tool     Bash         +0 ~2 -0   main@37b3133  -
+4     29s  before   Bash         +0 ~1 -0   main@37b3133  before a call
+3     32s  tool     apply_patch  +1 ~0 -0   main@37b3133  -
+2     34s  tool     Bash         +0 ~0 -1   main@37b3133  -
+1     44s  manual   -            +31 ~0 -0  main@37b3133  before the first call
+
+# What is missing?
+
+$ tupley review
+from step 1 (saved 44s ago) to now (the latest step is 12, saved 6s ago)
+
+GONE: 1 file that step 1 has and that is not there now
+  between step 1 and step 2 (tool: Bash, 35s ago)
+    D config/local.json
+    look at it: tupley recover config/local.json --from 1
+
+NEW: 2 files
+  A bye.py  since step 10
+  A hello.py  since step 3
+
+CHANGED: 2 files
+  M app.py  3 times
+  M README.md  1 time
+
+Files of git itself (.git) changed in 2 steps; they are not listed.
+A tool named here is the one the step was saved for. It is not proof that it made
+the change: your own edits between two steps look the same.
+More about one file: tupley history --path <path>
+
+$ tupley history --path config/local.json
+config/local.json: deleted between step 1 and step 2; it is not in the workspace now
+  the last step that has it is 1: tupley recover config/local.json --from 1
+
+deleted   between step 1 and step 2 (tool: Bash, 35s ago)
+
+added     in step 1, the first one (44s ago)
+
+$ tupley recover config/local.json
+config/local.json from step 1 (saved 44s ago): 52 B, mode 0644
+  to            config/local.json, which does not exist now
+  not changed   all other files, the git HEAD and index, the agent's conversation
+This was a preview: nothing was written.
+To write the file:
+  tupley recover config/local.json --from 1 --apply
+
+$ tupley recover config/local.json --apply
+brought back config/local.json from step 1 (saved 44s ago): 52 B, mode 0644
+Nothing else was changed. The agent's conversation still has the old state; to tell
+the agent, paste this:
+
+  The file `config/local.json` is back, with the content it had at an earlier point of this work. Your memory of it may be out of date. Read it again before you use or change it, check whether what you did since still fits, and tell me what does not. Do not delete it.
+
+An undo now goes back to before the last tool call. If this file was missing then, undo
+deletes it again; the list it shows before it asks says so. Once Claude Code or Codex has
+made another call, undoing that call keeps the file.
+
+$ cat config/local.json
+{"db": "postgres://localhost/shop", "region": "eu"}
+
+# All other files, HEAD and the index of Git are the same as before recover.

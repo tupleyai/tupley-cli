@@ -659,8 +659,21 @@ TUPLEY_TEST_CLAUDE=$(which claude) TUPLEY_TEST_CODEX=$(which codex) \
 TUPLEY_TEST_OLD_BINARY=/path/to/tupley-v0.1.1 go test ./internal/cli
 ```
 
-By hand on 2026-12-27, with the real Codex CLI 0.180.0-alpha.5.1 and its default model,
-on one Mac: [`codex-undo.sh`](testdata/real-run/codex-undo.sh) made three tool calls, the
+By hand on 2026-12-29 with v0.3.0 built from this source, with the real Codex CLI
+0.180.0-alpha.5.1 and its default model, on one Mac:
+[`codex-v0.3.sh`](testdata/real-run/codex-v0.3.sh) made one session with two prompts and
+five tool calls. A script edited a file by hand while the agent ran, and the hook saved
+that edit as a step before the agent's `git checkout -- .` threw it away;
+`tupley undo --files-only` brought it back. Another edit between the prompts was saved as a
+step before the second one. A file that is not in Git, deleted in the first call, was found
+with `review` and `history` and brought back with `recover --apply`, with all other files,
+HEAD and the index of Git the same as before. The output is in
+[`codex-v0.3.txt`](testdata/real-run/codex-v0.3.txt). Two things were set up for this run:
+the hooks were trusted with `--dangerously-bypass-hook-trust`, and Codex was allowed to
+write to `.git`, because its sandbox does not let `git checkout` do that by default.
+
+By hand on 2026-12-27 with v0.2, with the real Codex CLI 0.180.0-alpha.5.1 and its default
+model, on one Mac: [`codex-undo.sh`](testdata/real-run/codex-undo.sh) made three tool calls, the
 last a shell command that changed four files, then `tupley undo`, a resume,
 `tupley rewind 2` and another resume. Both times the model described exactly the files
 that were there. The output is in [`codex-undo.txt`](testdata/real-run/codex-undo.txt).
@@ -683,8 +696,9 @@ earlier conversation to the server.
 Never run:
 
 - a session with the real Claude model;
-- v0.3 with any real model: the run with the real Codex model described above was made with v0.2, before
-  `review`, `history`, `recover` and the step before a call existed;
+- v0.3 with the real Codex model, beyond the one short session above: taking the
+  conversation back and resuming it (that was run with v0.2), calls in parallel, and the
+  alert;
 - a history of more than 5000 steps, and large workspaces with a long history;
 - interactive Codex, its `/hooks` trust dialog, and Codex sessions with subagents;
 - undo in a workspace of the Claude or Codex desktop app;
