@@ -527,11 +527,11 @@ func diff(ctx context.Context, a, b fs.Entry, rel string, out *[]Change) error {
 		}
 		switch {
 		case a == nil:
-			*out = append(*out, Change{rel, Added, b.Size()})
+			*out = append(*out, Change{rel, Added, b.Size(), objectID(b)})
 		case b == nil:
-			*out = append(*out, Change{rel, Deleted, a.Size()})
+			*out = append(*out, Change{rel, Deleted, a.Size(), objectID(a)})
 		default:
-			*out = append(*out, Change{rel, Modified, b.Size()})
+			*out = append(*out, Change{rel, Modified, b.Size(), objectID(b)})
 		}
 		return nil
 	}

@@ -28,6 +28,12 @@ type Engine interface {
 	SnapshotDir(ctx context.Context, snapshotID, dir string) ([]DirItem, error)
 	// SnapshotFile reads a file of a snapshot.
 	SnapshotFile(ctx context.Context, snapshotID, file string) ([]byte, error)
+	// SnapshotEntry finds a file, directory or symlink of a snapshot. Symlinks are
+	// not followed. The error is ErrNotInSnapshot if there is none.
+	SnapshotEntry(ctx context.Context, snapshotID, rel string) (Entry, error)
+	// Excluded reports whether a save would leave out a file at rel, by the ignore
+	// files that the snapshot has. Secrets says that saves include secret files.
+	Excluded(ctx context.Context, snapshotID, rel string, ignoreRules []string, secrets bool) (bool, error)
 	// Diff lists files that differ between two snapshots. An empty fromID means
 	// "nothing", so every file in toID is reported as added.
 	Diff(ctx context.Context, fromID, toID string) ([]Change, error)
@@ -97,6 +103,9 @@ type Change struct {
 	Path string `json:"path"`
 	Kind string `json:"kind"` // Added, Modified or Deleted
 	Size int64  `json:"size"`
+	// ID is the same for two files with the same content. Only Diff sets it: for a
+	// deleted file it is that of the old content, else that of the new.
+	ID string `json:"-"`
 }
 
 // Kinds of Change.

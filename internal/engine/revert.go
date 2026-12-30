@@ -276,7 +276,7 @@ func (k *Kopia) Revert(ctx context.Context, id, target string, opts RevertOption
 			continue
 		}
 		r.remove[p] = true
-		res.Changes = append(res.Changes, Change{p, Deleted, f.size})
+		res.Changes = append(res.Changes, Change{Path: p, Kind: Deleted, Size: f.size})
 	}
 	sort.Slice(res.Changes, func(i, j int) bool { return res.Changes[i].Path < res.Changes[j].Path })
 	sort.Strings(res.Kept)
@@ -372,12 +372,12 @@ func (r *revert) plan(d fs.Directory, rel string, exists, visible bool) error {
 				return fmt.Errorf("%s is in the way of a directory and is not saved, because it is ignored or changing; move it away and try again", r.full(p))
 			}
 			r.remove[name] = true
-			r.res.Changes = append(r.res.Changes, Change{name, Deleted, st.Size()})
+			r.res.Changes = append(r.res.Changes, Change{Path: name, Kind: Deleted, Size: st.Size()})
 			return r.plan(sub, p, false, true)
 		}
 		if st == nil {
 			r.write = append(r.write, pending{p, e})
-			r.res.Changes = append(r.res.Changes, Change{p, Added, e.Size()})
+			r.res.Changes = append(r.res.Changes, Change{Path: p, Kind: Added, Size: e.Size()})
 			return nil
 		}
 		if st.IsDir() {
@@ -387,11 +387,11 @@ func (r *revert) plan(d fs.Directory, rel string, exists, visible bool) error {
 			r.gone[p] = true
 			for f, d := range r.now.files {
 				if strings.HasPrefix(f, p+"/") {
-					r.res.Changes = append(r.res.Changes, Change{f, Deleted, d.size})
+					r.res.Changes = append(r.res.Changes, Change{Path: f, Kind: Deleted, Size: d.size})
 				}
 			}
 			r.write = append(r.write, pending{p, e})
-			r.res.Changes = append(r.res.Changes, Change{p, Added, e.Size()})
+			r.res.Changes = append(r.res.Changes, Change{Path: p, Kind: Added, Size: e.Size()})
 			return nil
 		}
 		same, err := r.same(p, st, e)
@@ -413,7 +413,7 @@ func (r *revert) plan(d fs.Directory, rel string, exists, visible bool) error {
 			r.remove[p] = true
 		}
 		r.write = append(r.write, pending{p, e})
-		r.res.Changes = append(r.res.Changes, Change{p, Modified, e.Size()})
+		r.res.Changes = append(r.res.Changes, Change{Path: p, Kind: Modified, Size: e.Size()})
 		return nil
 	})
 }

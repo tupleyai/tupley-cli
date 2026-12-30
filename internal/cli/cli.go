@@ -101,7 +101,7 @@ func (r *runner) command() *cobra.Command {
 	root.SetErr(r.err)
 	root.PersistentFlags().BoolVar(&r.json, "json", false, "print machine-readable output")
 	root.PersistentFlags().StringVar(&r.ws, "workspace", "", "workspace directory (default: the git root, else the current directory)")
-	root.AddCommand(r.initCmd(), r.undoCmd(), r.rewindCmd(), r.saveCmd(), r.restoreCmd(), r.logCmd(), r.diffCmd(), r.forkCmd(), r.sessionsCmd(),
+	root.AddCommand(r.initCmd(), r.undoCmd(), r.rewindCmd(), r.recoverCmd(), r.saveCmd(), r.restoreCmd(), r.logCmd(), r.diffCmd(), r.forkCmd(), r.sessionsCmd(),
 		r.statusCmd(), r.loginCmd(), r.hooksCmd(), r.doctorCmd(), r.versionCmd())
 	return root
 }
