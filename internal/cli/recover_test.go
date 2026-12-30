@@ -199,6 +199,54 @@ func TestRecover(t *testing.T) {
 	}
 }
 
+// A recovered file is a change after the last call, so an undo at once deletes it
+// again. The undo says so first, and recover and the docs warn of it.
+func TestUndoAfterRecover(t *testing.T) {
+	t.Parallel()
+	start := func() *place {
+		p := newPlace(t, map[string]string{"README.md": "hi", "app.txt": "one", "local.json": "mine"}).init()
+		p.k.full("toolu_a", func() { p.rm("local.json") })        // 2
+		p.k.full("toolu_b", func() { p.write("app.txt", "two") }) // 3
+		if out := p.m.ok(p.ws, "recover", "local.json", "--apply"); !strings.Contains(out, "deletes it again") {
+			t.Errorf("recover does not warn:\n%s", out)
+		}
+		return p
+	}
+	is := func(p *place, what, local, app string) {
+		t.Helper()
+		if got := read(t, p.path("local.json")) + ", " + read(t, p.path("app.txt")); got != local+", "+app {
+			t.Errorf("%s: %s", what, got)
+		}
+	}
+	const gone = "<local.json is missing>"
+
+	p := start()
+	if out := p.m.ok(p.ws, "undo", "--dry-run"); !strings.Contains(out, "delete       local.json") {
+		t.Errorf("the list of undo:\n%s", out)
+	}
+	is(p, "dry run", "mine", "two")
+	p.m.ok(p.ws, "undo", "--yes")
+	is(p, "undo at once", gone, "one")
+	p.m.ok(p.ws, "recover", "local.json", "--apply") // from the step before the undo
+	is(p, "recovered again", "mine", "one")
+
+	// After one more call the file is in the step before that call.
+	p = start()
+	p.k.full("toolu_c", func() { p.write("app.txt", "three") })
+	if out := p.m.ok(p.ws, "undo", "--dry-run"); strings.Contains(out, "local.json") {
+		t.Errorf("the list of undo after another call:\n%s", out)
+	}
+	p.m.ok(p.ws, "undo", "--yes")
+	is(p, "undo after another call", "mine", "two")
+
+	// If the last call deleted it, undo has nothing to delete.
+	p = newPlace(t, map[string]string{"README.md": "hi", "app.txt": "one", "local.json": "mine"}).init()
+	p.k.full("toolu_a", func() { p.rm("local.json") })
+	p.m.ok(p.ws, "recover", "local.json", "--apply")
+	p.m.ok(p.ws, "undo", "--yes")
+	is(p, "the last call deleted it", "mine", "one")
+}
+
 // Recover refuses what is not a plain file of the workspace, and leaves it as it was.
 func TestRecoverRefuses(t *testing.T) {
 	t.Parallel()

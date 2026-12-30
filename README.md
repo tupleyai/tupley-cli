@@ -422,6 +422,10 @@ tupley recover config/local.json --to old.json --apply # writes it next to the p
   restores content and permissions, not the time. Everything else stays as it is: other
   files, the git HEAD and index, and the conversation. The agent still remembers the file as
   it was, so the command prints a text to give it.
+- An `undo` right after `recover` goes back to before the last tool call. If the file was
+  missing then, undo lists it as one to delete, and deletes it. The state before the undo is
+  a step, so it can be recovered again. Once Claude Code or Codex has made another call,
+  undoing that call keeps the file.
 - Content is never printed. Secret files can be recovered from steps that have them, which
   is the default only in `~/.tupley/store`. Ignored files such as `node_modules` are in no
   step.

@@ -52,6 +52,9 @@ the agent, paste this:
 
   %s
 
+An undo now goes back to before the last tool call. If this file was missing then, undo
+deletes it again; the list it shows before it asks says so. Once Claude Code or Codex has
+made another call, undoing that call keeps the file.
 `, res.AgentPrompt)
 				return nil
 			}

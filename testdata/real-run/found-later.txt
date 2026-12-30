@@ -2,7 +2,7 @@ $ tupley review
 from step 1 (saved 6s ago) to now (the latest step is 23, saved 0s ago)
 
 GONE: 2 files that step 1 has and that are not there now
-  between step 2 and step 3 (tool: Bash, 6s ago)
+  between step 2 and step 3 (tool: Bash, 5s ago)
     D config/local.json
     D notes-old.md
     also between these steps:
@@ -21,7 +21,7 @@ $ tupley history --path config/local.json
 config/local.json: deleted between step 2 and step 3; it is not in the workspace now
   the last step that has it is 2: tupley recover config/local.json --from 2
 
-deleted   between step 2 and step 3 (tool: Bash, 6s ago)
+deleted   between step 2 and step 3 (tool: Bash, 5s ago)
   also changed there:
     D notes-old.md
     A fix-paths.sh
@@ -29,7 +29,7 @@ deleted   between step 2 and step 3 (tool: Bash, 6s ago)
 added     in step 1, the first one (6s ago)
 
 $ tupley recover config/local.json
-config/local.json from step 2 (saved 6s ago): 52 B, mode 0644
+config/local.json from step 2 (saved 5s ago): 52 B, mode 0644
   to            config/local.json, which does not exist now
   new directory config
   not changed   all other files, the git HEAD and index, the agent's conversation
@@ -44,6 +44,9 @@ the agent, paste this:
 
   The file `config/local.json` is back, with the content it had at an earlier point of this work. Your memory of it may be out of date. Read it again before you use or change it, check whether what you did since still fits, and tell me what does not. Do not delete it.
 
+An undo now goes back to before the last tool call. If this file was missing then, undo
+deletes it again; the list it shows before it asks says so. Once Claude Code or Codex has
+made another call, undoing that call keeps the file.
 
 $ cat config/local.json
 {"db": "postgres://localhost/shop", "region": "eu"}
