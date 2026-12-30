@@ -56,6 +56,47 @@ own bucket. [Tupley Cloud](https://tupley.ai/pricing/) is a hosted place for the
 same steps, with a timeline in the browser. It is optional, and the service is
 not in this repository.
 
+## Your agent said “cleanup complete.” Tupley shows you what actually disappeared.
+
+Sometimes you find out much later that something is missing, and do not know what else is,
+or since when. Then undo is the wrong tool: it would take back the good work too.
+
+```console
+$ tupley review
+from step 1 (saved 6s ago) to now (the latest step is 23, saved 0s ago)
+
+GONE: 2 files that step 1 has and that are not there now
+  between step 2 and step 3 (tool: Bash, 6s ago)
+    D config/local.json
+    D notes-old.md
+    also between these steps:
+    A fix-paths.sh
+    look at it: tupley recover config/local.json --from 2
+
+NEW: 2 files
+  A fix-paths.sh  since step 3
+  A src/tax.js  since step 2
+```
+
+`review` compares the last 50 steps with each other and with the disk. Then look at one
+file, and bring back only that one:
+
+```console
+$ tupley history --path config/local.json      # between which steps it changed or disappeared
+$ tupley recover config/local.json --from 2 --apply
+brought back config/local.json from step 2 (saved 6s ago): 52 B, mode 0644
+Nothing else was changed.
+```
+
+This is from a real run of the program; the agent in it is a script:
+[`found-later.sh`](testdata/real-run/found-later.sh),
+[the whole output](testdata/real-run/found-later.txt).
+
+What it can tell you is what the files looked like at each step. So it says "between step 2
+and step 3", and which tool step 3 was saved for. It cannot say which command did it: your
+own edit in between, or another program's, looks the same. And it does not know what your
+agent meant by "complete"; it shows what changed, and you judge.
+
 ## In a sandbox
 
 A sandbox is where undo is needed most and where the built-in one helps least:
@@ -161,7 +202,7 @@ make test
 make lint
 ```
 
-`make build VERSION=v0.2.2` sets the version.
+`make build VERSION=v0.3.0` sets the version.
 
 ## Quick start
 
@@ -228,6 +269,9 @@ current directory. For `restore` it is always the current directory.
 | `tupley init` | Connects the workspace to a new session, or to an existing one with `--session ID`. |
 | `tupley undo` | Takes back the last tool call, in place: files and conversation. |
 | `tupley rewind <step>` | Goes back to a step, in place. |
+| `tupley review` | Shows which files disappeared, appeared and changed over the last steps. |
+| `tupley history --path <path>` | Shows between which steps one file changed or disappeared. |
+| `tupley recover <path> [--from N]` | Brings back one file from a step, and nothing else. |
 | `tupley save` | Saves a step. |
 | `tupley restore <id> [--step N]` | Restores the latest step, or step N. |
 | `tupley log [id]` | Lists steps, newest first (`--limit N`, default 50). |
@@ -352,6 +396,50 @@ tupley rewind 12 --dry-run  # only list what would change
   `git revert`, and asks about HEAD separately. With `--yes` HEAD then stays, and only
   the files go back. It goes by what your repository knows and does not ask the remote.
 - Files that are written get the current time, so that build tools notice them.
+
+### review, history and recover
+
+```sh
+tupley review                          # the last 50 steps and what changed since
+tupley review --since 2d               # or 90m, 36h, 2026-12-27, "2026-12-27 14:00"
+tupley review --from 12 --to 30        # what changed after step 12, up to step 30; --last 0 for all
+tupley history --path config/local.json
+tupley recover config/local.json                       # only says what it would do
+tupley recover config/local.json --from 2 --apply      # writes the file
+tupley recover config/local.json --to old.json --apply # writes it next to the present one
+```
+
+- They go by the steps. A file that was made and deleted again between two steps is in none.
+- `review` lists first what is gone. It keeps apart files that were made and deleted within
+  the range, that were possibly moved (another file with the same content appeared in the
+  same step), and that were deleted but are there again. Files that only stopped being
+  saved, because of an ignore rule or the setting for secret files, are listed as that and
+  not as deleted.
+- A tool named with a change is the one that the later step was saved for. That is no proof
+  that it made the change.
+- If a step cannot be read, they say which, and that the result is incomplete.
+- `recover` never replaces anything. If there is something at the path, it stops. It
+  restores content and permissions, not the time. Everything else stays as it is: other
+  files, the git HEAD and index, and the conversation. The agent still remembers the file as
+  it was, so the command prints a text to give it.
+- Content is never printed. Secret files can be recovered from steps that have them, which
+  is the default only in `~/.tupley/store`. Ignored files such as `node_modules` are in no
+  step.
+- `review` and `history` write nothing. `recover --apply` writes the one file.
+
+They read the steps each time; there is no index. Time and memory for a workspace of 400
+files, with one file changed per step, on an Apple M3 Max with 64 GB and macOS 27.0.1:
+
+| Steps | `review` | `review --last 0` (all) | `history` | `recover` that has to find the step |
+| --- | --- | --- | --- | --- |
+| 50 | 0.12 s, 98 MB | 0.11 s, 98 MB | 0.10 s, 96 MB | 0.12 s, 96 MB |
+| 500 | 0.12 s, 117 MB | 0.26 s, 119 MB | 0.13 s, 117 MB | 0.25 s, 119 MB |
+| 5000 | 0.26 s, 127 MB | 1.6 s, 121 MB | 0.30 s, 120 MB | 1.5 s, 121 MB |
+
+That is the local store. With a bucket, the step records that are not in `~/.tupley/cache`
+have to be read one by one: `review` made 1 request at 5000 steps, `review --last 0` 5,900,
+and without any cache up to 11,300. This was counted on a test server on the same machine; over a
+network it takes longer, and we have not measured that.
 
 ### save
 
@@ -517,6 +605,17 @@ resume. The `generic` adapter is built in and handles only the workspace and
 
 Automated, with `make test`, always with the real `tupley` binary for the commands:
 
+- `review`, `history` and `recover`: a `.env` deleted in the second step and looked for 47
+  calls later; random projects in which a script deletes a file and makes another one at a
+  random step, which `review` then has to find and `recover` to bring back, with every other
+  file, the git state and the conversation compared before and after; files that were moved, made
+  again, changed several times or ignored; refusals, missing permissions, links, and steps or data that are
+  missing or damaged;
+- the step before a call: an edit by hand that `git checkout -- .` throws away comes back
+  with undo; no step when nothing changed; calls at the same time; and a missing store, key
+  or setting, which the agent does not notice;
+- `--move-head` with pushed commits, on a local remote; the alert, its exceptions, and the
+  commands that it and `init` print;
 - `init` without flags, undo, undo again, undo of an undo, rewind, `--dry-run`,
   `--files-only`, answers other than yes, and a running agent, with made-up Claude Code
   and Codex transcripts written in the real order: files that were added, changed,
@@ -543,11 +642,13 @@ alone and saves again to the same session. The agent there is a script that make
 hook call of Claude Code and Codex. It runs with the binary built from the source and
 with the released one that `install.sh` delivers.
 
-Automated, but only with the programs at hand; run on 2026-12-27 with Claude Code 2.1.217
+Automated, but only with the programs at hand; run on 2026-12-29 with Claude Code 2.1.217
 and Codex CLI 0.180.0-alpha.5.1, both against **a scripted server in place of the
 model**: a session of five commands, two of them in parallel, then undo and rewind to
 each step and a resume. Each time the agent sent the server exactly the results that
-match the files. Also undo on sessions written by v0.1.1.
+match the files. With both, the hooks before a call and before a prompt ran, and the alert
+got to the program. That the interactive programs show it was seen once, with a hook that
+prints a fixed line. Undo on sessions written by v0.1.1 was last run on 2026-12-27, with v0.2.
 
 ```sh
 TUPLEY_TEST_CLAUDE=$(which claude) TUPLEY_TEST_CODEX=$(which codex) \
@@ -578,9 +679,13 @@ earlier conversation to the server.
 Never run:
 
 - a session with the real Claude model;
+- v0.3 with any real model: the run with the real Codex model described above was made with v0.2, before
+  `review`, `history`, `recover` and the step before a call existed;
+- a history of more than 5000 steps, and large workspaces with a long history;
 - interactive Codex, its `/hooks` trust dialog, and Codex sessions with subagents;
 - undo in a workspace of the Claude or Codex desktop app;
-- v0.2 against the live Tupley Cloud;
+- v0.2 and v0.3 against the live Tupley Cloud, and `review`, `history` and `recover` on a
+  real bucket;
 - OpenCode itself. Its adapter follows the documentation and source;
 - a hosted sandbox provider, and Linux on arm64 beyond compiling for it;
 - the real agents on Linux. The runs with Claude Code and Codex above were on macOS.
