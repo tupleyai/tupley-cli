@@ -188,6 +188,8 @@ type Status struct {
 	Head             *meta.Head        `json:"head"`
 	// SecretsSaved says whether saves include secret files such as .env.
 	SecretsSaved bool `json:"secretsSaved"`
+	// Alerts says whether a turn that lost files which are not in Git ends with a line.
+	Alerts bool `json:"alerts"`
 	// Owner is false when another workspace has saved to the session since.
 	Owner   bool `json:"owner"`
 	Waiting int  `json:"waiting"` // save requests in the queue
@@ -203,6 +205,7 @@ func (a *App) Status(ctx context.Context, ws string) (Status, error) {
 		return st, err
 	}
 	st.Configured, st.Session, st.Agent, st.Hooks, st.StatePaths = true, cfg.Session, cfg.Agent, cfg.Hooks, cfg.StatePaths
+	st.Alerts = cfg.Alerts
 	st.HookAgents, st.LastError = append([]string{}, hookAgents(cfg)...), config.LoadSaveError(ws)
 	if st.Agent == "" {
 		st.Agent = GenericAgent

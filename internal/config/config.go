@@ -48,6 +48,8 @@ type Workspace struct {
 	// Secrets says whether saves include the secret files of the workspace:
 	// SecretsSave, SecretsSkip, or "" for the default of the storage.
 	Secrets string `json:"secrets,omitempty"`
+	// Alerts asks for a line at the end of a turn if files that are not in Git are gone.
+	Alerts bool `json:"alerts,omitempty"`
 }
 
 // Values of Workspace.Secrets and of TUPLEY_SECRETS.

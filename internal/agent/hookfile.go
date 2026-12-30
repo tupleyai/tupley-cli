@@ -31,6 +31,11 @@ const (
 	hookSuffix = " save --hook >/dev/null || exit 1"
 )
 
+// AlertFdEnv is set for the hook at the end of a turn. It is the number of a file
+// descriptor on which one JSON object may go to the agent, which shows its
+// systemMessage to the user. stdout stays closed to everything else.
+const AlertFdEnv = "TUPLEY_ALERT_FD"
+
 // HookAgentEnv tells `tupley save --hook` which agent is calling. It comes before
 // the command, so that v0.1 still recognises the line as its own.
 const HookAgentEnv = "TUPLEY_HOOK_AGENT"
@@ -58,6 +63,12 @@ func hookCommand(agent, bin string) (string, error) {
 		return "", fmt.Errorf("tupley binary must be an absolute path or a bare command name, got %q", bin)
 	}
 	return HookAgentEnv + "=" + agent + " " + shellQuote(bin) + hookSuffix, nil
+}
+
+// alertCommand adds the descriptor to a hook command. The end of the line stays as it
+// is, so that older versions still recognise it.
+func alertCommand(command string) string {
+	return AlertFdEnv + "=3 " + strings.TrimSuffix(command, hookSuffix) + " 3>&1" + hookSuffix
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -199,6 +210,10 @@ func editHookFile(path string, events []hookEvent, command string) error {
 		ev := e.name
 		var handler json.RawMessage
 		if command != "" {
+			command := command
+			if ev == "Stop" {
+				command = alertCommand(command)
+			}
 			handler = encode(commandHandler{"command", command, e.timeout, "Saving Tupley checkpoint"})
 		}
 		var groups []json.RawMessage

@@ -376,7 +376,35 @@ func (r *runner) hook(ctx context.Context, ws string, req app.Request, async boo
 	if async {
 		return r.spawnDrain(ws)
 	}
-	return r.drain(ctx, ws)
+	if err := r.drain(ctx, ws); err != nil || req.Trigger != "stop" {
+		return err
+	}
+	return r.alert(ctx, ws, req)
+}
+
+// alert tells the user through the agent which files are gone, if the workspace asks
+// for that. It has its own descriptor, because agents read all of stdout as JSON.
+func (r *runner) alert(ctx context.Context, ws string, req app.Request) error {
+	fd, err := strconv.Atoi(os.Getenv("TUPLEY_ALERT_FD"))
+	if err != nil || fd < 3 {
+		return nil
+	}
+	syscall.CloseOnExec(fd) // git must not keep it open
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	line, err := r.app.TurnAlert(ctx, ws, req)
+	if err != nil {
+		return fmt.Errorf("alert: %w", err)
+	}
+	if line == "" {
+		return nil
+	}
+	fmt.Fprintln(r.out, line)
+	f := os.NewFile(uintptr(fd), "alert")
+	defer f.Close()
+	enc := json.NewEncoder(f)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(map[string]string{"systemMessage": line})
 }
 
 func (r *runner) drain(ctx context.Context, ws string) error {
@@ -650,6 +678,9 @@ func (r *runner) statusCmd() *cobra.Command {
 				}
 			}
 			fmt.Fprintf(r.out, "session     %s\nstorage     %s\nagent       %s (hook %s)\npassphrase  %s\n", s.Session, s.Root, s.Agent, hook, s.PassphraseSource)
+			if s.Alerts {
+				fmt.Fprintln(r.out, "alerts      on: a turn ends with a line if files that are not in Git disappeared")
+			}
 			if s.SecretsSaved {
 				fmt.Fprintln(r.out, "secrets     saved (.env and the like are in every step)")
 			} else {
@@ -704,6 +735,7 @@ func (r *runner) hooksCmd() *cobra.Command {
 			use = "uninstall"
 		}
 		var name string
+		var alert, noAlert bool
 		sub := &cobra.Command{
 			Use: use, Short: strings.ToUpper(use[:1]) + use[1:] + " the hooks that save a step for every tool call", Args: cobra.NoArgs,
 			RunE: func(c *cobra.Command, _ []string) error {
@@ -715,9 +747,21 @@ func (r *runner) hooksCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				if alert {
+					if err := r.app.CanAlert(ws, name); err != nil {
+						return err
+					}
+				}
 				agent, change, notice, err := r.app.Hooks(ws, name, bin, install)
 				if err != nil {
 					return err
+				}
+				if alert || noAlert {
+					if err := r.app.SetAlerts(ws, alert); err != nil {
+						return err
+					}
+					change += map[bool]string{true: "\nalerts are on: when a turn ends, the agent shows a line if files that are not in Git disappeared (--no-alert turns this off)",
+						false: "\nalerts are off"}[alert]
 				}
 				if r.json {
 					return r.print(map[string]any{"agent": agent, "hooksInstalled": install, "change": change, "hookNotice": notice})
@@ -730,6 +774,11 @@ func (r *runner) hooksCmd() *cobra.Command {
 			},
 		}
 		sub.Flags().StringVar(&name, "agent", "", "agent name (default: the workspace's agent)")
+		if install {
+			sub.Flags().BoolVar(&alert, "alert", false, "from now on, show a line at the end of a turn if files that are not in Git disappeared (off by default)")
+			sub.Flags().BoolVar(&noAlert, "no-alert", false, "turn that off again")
+			sub.MarkFlagsMutuallyExclusive("alert", "no-alert")
+		}
 		c.AddCommand(sub)
 	}
 	return c

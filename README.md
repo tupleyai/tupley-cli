@@ -280,6 +280,42 @@ To add or remove the hook later, use `tupley hooks install` and
 `tupley hooks uninstall`. `install --agent NAME` adds the hook of another agent;
 `uninstall` without `--agent` removes all of them.
 
+### A line when something disappeared
+
+```sh
+tupley hooks install --alert      # on, for this workspace; add --agent codex for a second agent
+tupley hooks install --no-alert   # off again
+```
+
+This is a prototype and off by default. When a turn of Claude Code or Codex ends and files
+are gone that were there when it began and are not in Git, the agent shows one line:
+
+```
+Tupley: 1 file that is not in Git disappeared during this turn: .env. All changes: tupley review --from 4. Bring one back: tupley recover .env --from 4
+```
+
+It is made on your machine from the steps, and nothing is sent anywhere. "During this
+turn" is all it knows: a file that you or another program deleted meanwhile counts too.
+"Not in Git" means not in the commit that was checked out when the turn began.
+
+It says nothing about:
+
+- files that are there again when the turn ends, that were moved with the same content, or
+  that were made and deleted within the turn;
+- a file it has named before, unless it came back and is gone again;
+- build output, by name: anything below `dist`, `build`, `out`, `target`, `coverage`,
+  `htmlcov`, `tmp`, `.next`, `.nuxt`, `.output`, `.svelte-kit`, `.turbo`, `.parcel-cache`,
+  `.pytest_cache`, `.mypy_cache` or `.ruff_cache`, and `*.log`, `*.tmp`, `*.pyc`, `*.o`,
+  `*.obj`, `*.class`, `*.tsbuildinfo`, `*.swp`, `*~`. If you keep something of your own there,
+  `tupley review` still lists it;
+- files that no step has: ignored ones, and secret files where they are not saved;
+- files in Git, also if they had changes that were not committed;
+- the turn that was running when you turned it on.
+
+The interactive programs show the line. `claude -p` has it only with
+`--output-format stream-json --verbose --include-hook-events`, and `codex exec` does not
+print it. It is always in `~/.tupley/logs/hook.log`.
+
 `--state-path name=/absolute/path` also saves a file or directory outside the
 workspace, on every save. It can be repeated.
 

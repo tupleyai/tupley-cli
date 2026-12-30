@@ -39,6 +39,7 @@ Docs describe version 2.1.349; the binary inspected locally is 2.1.217.
 | Exit 2 blocks the call or the prompt. Any other exit code and a timeout do not, unless the hook sets `onFailure: "block"`. Plain text on stdout of `UserPromptSubmit` is added to the context, so it must stay empty | [docs] | same page |
 | A matcher with other characters than letters, digits, `_`, `-`, spaces, `,` and `\|` is a JavaScript regular expression, so "all tools but these" can be said with `(?!...)` | [docs] [local] | same page; Claude Code 2.1.217 |
 | `tool_use_id` is the same in `PreToolUse` and `PostToolUse` of a call, and `UserPromptSubmit` also fires with `claude -p` | [local] | Claude Code 2.1.217 with a scripted model server, `TestRealAgent` |
+| `{"systemMessage": "..."}` on the stdout of a `Stop` hook is shown as "Stop says: ..." in the interactive program, and is in the events of `claude -p` only with `--include-hook-events` | [docs] [local] | same page; Claude Code 2.1.217 with a scripted model server, in a pseudo-terminal |
 
 ## Codex CLI
 
@@ -54,6 +55,7 @@ Source read at tag `rust-v0.180.0` (2026-12-23).
 | `PostToolUse` also runs after failed shell commands; hosted tools such as WebSearch do not fire it | [docs] | same page |
 | `PreToolUse` and `UserPromptSubmit` exist, with the same fields and blocking rules as in Claude Code: exit 2 or a decision on stdout blocks, "a `PreToolUse` error, timeout, or malformed response can let the tool run". `PreToolUse` covers shell commands, `apply_patch`, MCP and other local tools, not hosted ones. `UserPromptSubmit` adds plain text on stdout to the context | [docs] | same page, read on 2026-12-29 |
 | Both fire in `codex exec`, and `tool_use_id` is the same before and after a call, also for commands inside a code-mode script | [local] | codex-cli 0.180.0-alpha.5.1 with a scripted model server, `TestRealAgent` |
+| `{"systemMessage": "..."}` on the stdout of a `Stop` hook is shown as "Hook · ..." in the interactive program; `codex exec`, with or without `--json`, does not show it | [docs] [local] | same page; codex-cli 0.180.0-alpha.5.1 with a scripted model server, in a pseudo-terminal |
 | `Stop` treats plain text on stdout as invalid; exit 2 makes Codex continue | [docs] | same page |
 | Default timeout 600 s; a synchronous hook holds the agent | [docs] | same page |
 | Files are `sessions/YYYY/MM/DD/rollout-<timestamp>-<thread-id>.jsonl` (reverted threads add `_<rollout-id>`). They are not keyed by workspace; sessions of all projects sit together | [source] | `codex-rs/rollout/src/rollout_file_name.rs`, `list.rs` |

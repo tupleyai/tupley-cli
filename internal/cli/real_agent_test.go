@@ -33,6 +33,19 @@ var script = [][]string{
 	{`echo 5 > one; echo OUT-"5"`},
 }
 
+// cleanUp is another round, only for a prompt with CLEAN-UP in it.
+const cleanUp = 100
+
+func commands(round int) []string {
+	switch {
+	case round < len(script):
+		return script[round]
+	case round == len(script)-1+cleanUp:
+		return []string{`rm three; echo OUT-"6"`}
+	}
+	return nil
+}
+
 type model struct {
 	mu   sync.Mutex
 	last string // body of the latest request
@@ -42,6 +55,12 @@ func (m *model) round(body string, r *http.Request) (n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.last = body
+	if strings.Contains(body, "CLEAN-UP") {
+		if strings.Contains(body, "OUT-6") {
+			return len(script)
+		}
+		return len(script) - 1 + cleanUp
+	}
 	if strings.Contains(body, "NO-TOOLS") {
 		return len(script)
 	}
@@ -86,9 +105,9 @@ func (m *model) claude(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(b, &req)
 	content := []obj{{"type": "text", "text": "All done."}}
 	if len(req.Tools) > 0 {
-		if n := m.round(string(b), r); n < len(script) {
+		if n := m.round(string(b), r); commands(n) != nil {
 			content = []obj{{"type": "text", "text": "Next."}}
-			for i, c := range script[n] {
+			for i, c := range commands(n) {
 				content = append(content, obj{"type": "tool_use", "id": fmt.Sprintf("toolu_%d_%d", n, i), "name": "Bash", "input": obj{"command": c, "description": "x"}})
 			}
 		}
@@ -119,9 +138,9 @@ func (m *model) codex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item := obj{"type": "message", "id": "msg_1", "role": "assistant", "content": []any{obj{"type": "output_text", "text": "All done.", "annotations": []any{}}}}
-	if n := m.round(string(b), r); n < len(script) {
+	if n := m.round(string(b), r); commands(n) != nil {
 		js := ""
-		for _, c := range script[n] {
+		for _, c := range commands(n) {
 			q, _ := json.Marshal(c)
 			js += "text(await tools.exec_command({cmd:" + string(q) + "}));"
 		}
@@ -157,9 +176,9 @@ func TestRealAgent(t *testing.T) {
 			}
 			m.ok(ws, "init", "--agent", agent)
 			start := files(t, ws)
-			run := func(prompt, resume string) {
+			run := func(prompt, resume string, more ...string) string {
 				t.Helper()
-				args := []string{"-p", prompt, "--model", "claude-sonnet-4-5", "--allowedTools", "Bash"}
+				args := append([]string{"-p", prompt, "--model", "claude-sonnet-4-5", "--allowedTools", "Bash"}, more...)
 				if resume != "" {
 					args = append(args, "--resume", resume)
 				}
@@ -170,7 +189,7 @@ func TestRealAgent(t *testing.T) {
 					if resume != "" {
 						args = append(args, "resume", resume)
 					}
-					args = append(args, prompt)
+					args = append(append(args, more...), prompt)
 				}
 				cmd := exec.Command(program, args...)
 				cmd.Dir = ws
@@ -180,9 +199,11 @@ func TestRealAgent(t *testing.T) {
 					}
 				}
 				cmd.Env = append(append(cmd.Env, "HOME="+m.home), m.env...)
-				if out, err := cmd.CombinedOutput(); err != nil {
+				out, err := cmd.CombinedOutput()
+				if err != nil {
 					t.Fatalf("%s: %v\n%s", program, err, out)
 				}
+				return string(out)
 			}
 			run("Do the work.", "")
 			steps := rewindSteps(t, m, ws)
@@ -246,6 +267,30 @@ func TestRealAgent(t *testing.T) {
 			steps = rewindSteps(t, m, ws)
 			if i := slices.IndexFunc(steps, func(s meta.Step) bool { return s.Note == meta.NoteBeforePrompt }); i < 0 || !slices.Equal(steps[i].ChangedFiles, []string{"one"}) {
 				t.Errorf("no step before the prompt: %s", notes(steps))
+			}
+
+			// The alert. "three" is not in Git. Claude Code gives it to the reader of its
+			// events; "codex exec" takes it and shows it nowhere, so look at the log. The
+			// interactive programs of both show it, which this test does not see.
+			alerts := func(prompt string) int {
+				t.Helper()
+				events, log := []string{"--output-format", "stream-json", "--verbose", "--include-hook-events"}, filepath.Join(m.home, ".tupley/logs/hook.log")
+				if agent == "codex" {
+					events = nil
+				}
+				before := strings.Count(read(t, log), "disappeared during this turn: three.")
+				out := run(prompt, id, events...)
+				n := strings.Count(read(t, log), "disappeared during this turn: three.") - before
+				if agent == "claude-code" && (n > 0) != strings.Contains(out, "disappeared during this turn: three.") {
+					t.Errorf("%d alerts in the log, but the output is\n%s", n, out)
+				}
+				return n
+			}
+			write(t, filepath.Join(ws, "three"), "back", 0o644)
+			off := alerts("NO-TOOLS: go on")
+			m.ok(ws, "hooks", "install", "--agent", agent, "--alert")
+			if on, next := alerts("CLEAN-UP please"), alerts("NO-TOOLS: go on"); off != 0 || on != 1 || next != 0 {
+				t.Errorf("%d alerts while off, %d for the turn that deleted a file, %d for the next one", off, on, next)
 			}
 		})
 	}

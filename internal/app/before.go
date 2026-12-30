@@ -45,7 +45,7 @@ func (a *App) SaveBefore(ctx context.Context, ws string, r Request) (*meta.Step,
 		return nil, err
 	}
 	var saved *meta.Step
-	call := r.ToolCallID
+	call, prompt := r.ToolCallID, r.Trigger == TriggerBeforePrompt
 	if changed {
 		r.note = map[string]string{TriggerBeforeCall: meta.NoteBeforeCall, TriggerBeforePrompt: meta.NoteBeforePrompt}[r.Trigger]
 		r.Trigger, r.ToolCallID, r.SubagentID = "manual", "", ""
@@ -57,6 +57,11 @@ func (a *App) SaveBefore(ctx context.Context, ws string, r Request) (*meta.Step,
 	}
 	if call != "" {
 		rememberCall(ws, call, head)
+	}
+	if prompt && r.AgentSessionID != "" {
+		if cfg, _, err := workspaceConfig(ws); err == nil && cfg.Alerts {
+			rememberTurn(ws, r.AgentSessionID, head)
+		}
 	}
 	return saved, nil
 }
