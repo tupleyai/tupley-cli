@@ -18,6 +18,9 @@ type ReviewOptions struct {
 	Last      int       // the last N steps; 0 means no limit
 	From, To  int       // changes after step From, up to step To; 0 means no limit
 	Since     time.Time // steps saved after this time; zero means no limit
+	// Expect names the paths that may have changed, as patterns in the syntax of a
+	// .gitignore file. With it, the review marks every other file that changed.
+	Expect []string
 }
 
 // States of a file in a Review, from its changes in the range and what is on disk.
@@ -52,6 +55,8 @@ type ReviewFile struct {
 	// have the content it had before?
 	SameContent *bool  `json:"sameContent,omitempty"`
 	MovedTo     string `json:"possiblyMovedTo,omitempty"`
+	// Outside is set with --expect, for a file that none of its patterns names.
+	Outside bool `json:"outsideExpected,omitempty"`
 
 	id   string // of the content when it was deleted
 	last string // kind of the last change
@@ -82,6 +87,11 @@ type Review struct {
 	Groups     []ReviewGroup `json:"groups"` // oldest first
 	Incomplete bool          `json:"incomplete"`
 	Unreadable []Gap         `json:"unreadable"`
+	// Expect holds the patterns of --expect, and Outside the number of files that
+	// changed and that none of them names. Both are missing without --expect. A file
+	// that some steps do not save is not counted: they cannot tell.
+	Expect  []string `json:"expect,omitempty"`
+	Outside *int     `json:"outsideExpected,omitempty"`
 }
 
 // reviewRange picks the steps to look at.
@@ -136,6 +146,10 @@ func (r *stepReader) reviewRange(ctx context.Context, o ReviewOptions) (from, to
 // changes nothing.
 func (a *App) Review(ctx context.Context, o ReviewOptions) (v Review, err error) {
 	v = Review{Workspace: o.Workspace, Files: []ReviewFile{}, Groups: []ReviewGroup{}}
+	expected, err := newPathSet(o.Expect)
+	if err != nil {
+		return v, err
+	}
 	r, err := a.openSteps(ctx, o.Workspace)
 	if err != nil {
 		return v, err
@@ -224,8 +238,16 @@ func (a *App) Review(ctx context.Context, o ReviewOptions) (v Review, err error)
 		}
 	}
 	slices.Sort(order)
+	if len(o.Expect) > 0 {
+		v.Expect, v.Outside = o.Expect, new(int)
+	}
 	for _, p := range order {
-		v.Files = append(v.Files, *files[p])
+		f := files[p]
+		if v.Outside != nil && f.State != StateNotSaved && !expected.has(p) {
+			f.Outside = true
+			*v.Outside++
+		}
+		v.Files = append(v.Files, *f)
 	}
 	return v, nil
 }

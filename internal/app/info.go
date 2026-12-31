@@ -195,6 +195,9 @@ type Status struct {
 	Waiting int  `json:"waiting"` // save requests in the queue
 	// LastError is why the latest save failed; nil after one that worked.
 	LastError *config.SaveError `json:"lastSaveError"`
+	// OnDisk is the size of the session in a store on this machine; nil for a bucket
+	// and for Tupley Cloud.
+	OnDisk *int64 `json:"bytesOnDisk"`
 }
 
 // Status reads the configuration and the head.
@@ -242,6 +245,7 @@ func (a *App) Status(ctx context.Context, ws string) (Status, error) {
 		return st, err
 	}
 	st.Owner = checkOwnHead(s.id, head, headBytes, state) == nil
+	_, st.OnDisk = sessionOnDisk(s)
 	if head.Step > 0 {
 		st.Head = &head
 	}

@@ -57,7 +57,7 @@ func Main(ctx context.Context, version string, agents []app.AgentAdapter, args [
 	cmd := r.command()
 	cmd.SetArgs(args)
 	if err := cmd.ExecuteContext(ctx); err != nil {
-		if errors.As(err, new(errDoctor)) && r.json {
+		if (errors.As(err, new(errDoctor)) || errors.As(err, new(errOutside))) && r.json {
 			return 1 // the report says it all
 		}
 		if r.json {
@@ -101,7 +101,7 @@ func (r *runner) command() *cobra.Command {
 	root.SetErr(r.err)
 	root.PersistentFlags().BoolVar(&r.json, "json", false, "print machine-readable output")
 	root.PersistentFlags().StringVar(&r.ws, "workspace", "", "workspace directory (default: the git root, else the current directory)")
-	root.AddCommand(r.initCmd(), r.undoCmd(), r.rewindCmd(), r.recoverCmd(), r.historyCmd(), r.reviewCmd(), r.saveCmd(), r.restoreCmd(), r.logCmd(), r.diffCmd(), r.forkCmd(), r.sessionsCmd(),
+	root.AddCommand(r.initCmd(), r.undoCmd(), r.rewindCmd(), r.recoverCmd(), r.historyCmd(), r.reviewCmd(), r.sizeCmd(), r.saveCmd(), r.restoreCmd(), r.logCmd(), r.diffCmd(), r.forkCmd(), r.sessionsCmd(),
 		r.statusCmd(), r.loginCmd(), r.hooksCmd(), r.doctorCmd(), r.versionCmd())
 	return root
 }
@@ -299,6 +299,9 @@ func (r *runner) saveCmd() *cobra.Command {
 				step.Summary.Added, step.Summary.Modified, step.Summary.Deleted, size(step.Summary.BytesUploaded), step.DurationMs)
 			if n := len(step.SkippedSecrets); n > 0 {
 				fmt.Fprintf(r.out, "skipped %d secret file(s): %s (--include-secrets saves them now; `tupley init --include-secrets` in every step)\n", n, brief(step.SkippedSecrets))
+			}
+			if step.Summary.BytesUploaded >= largeStep {
+				fmt.Fprintf(r.out, "this step added %s to the store; `tupley size` shows which paths do that\n", size(step.Summary.BytesUploaded))
 			}
 			return nil
 		},
@@ -690,6 +693,9 @@ func (r *runner) statusCmd() *cobra.Command {
 				fmt.Fprintln(r.out, "head        no steps yet")
 			} else {
 				fmt.Fprintf(r.out, "head        step %d, %s, by %s\n", s.Head.Step, stamp(s.Head.UpdatedAt), s.Head.Writer)
+			}
+			if s.OnDisk != nil && s.Head != nil {
+				fmt.Fprintf(r.out, "on disk     %s for this session (`tupley size` shows which paths add to it)\n", size(*s.OnDisk))
 			}
 			if !s.Owner {
 				fmt.Fprintln(r.out, "another workspace has saved to this session since: saves here will be refused")

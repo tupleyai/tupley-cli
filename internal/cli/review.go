@@ -25,7 +25,19 @@ Nothing is changed, and no file content is printed.
 
 What happened "between step 2 and step 3" happened after step 2 was saved and before
 step 3 was. The tool is the one that step 3 was saved for. That is not proof that it
-made the change: an edit of your own in between looks the same.`,
+made the change: an edit of your own in between looks the same.
+
+To check that a cleanup stayed where it should, note the latest step before it and
+name what it may touch:
+
+  tupley review --from 12 --expect /logs/ --expect '*.tmp'
+
+The patterns are those of a .gitignore file: /logs/ is the directory at the top,
+logs/ one of that name anywhere, and '*.tmp' every file with that ending.
+
+Files that changed and that no pattern names come first, and the exit status is 1
+if there is one. It sees what the steps have: not a file that was made and deleted
+again between two steps, not ignored paths, and nothing outside the workspace.`,
 		RunE: func(c *cobra.Command, _ []string) (err error) {
 			if o.Last < 0 || o.From < 0 || o.To < 0 {
 				return errors.New("--last, --from and --to want a positive number")
@@ -46,12 +58,17 @@ made the change: an edit of your own in between looks the same.`,
 				return err
 			}
 			if r.json {
-				return r.print(v)
+				err = r.print(v)
+			} else {
+				r.printReview(v)
 			}
-			r.printReview(v)
-			return nil
+			if err == nil && v.Outside != nil && *v.Outside > 0 {
+				return errOutside{*v.Outside}
+			}
+			return err
 		},
 	}
+	c.Flags().StringArrayVar(&o.Expect, "expect", nil, "a path that may have changed, as in .gitignore: /logs/ or '*.log' (repeatable). Every other file that changed comes first, and the exit status is 1 if there is one")
 	c.Flags().IntVar(&o.Last, "last", 50, "look at the last N steps, 0 for all")
 	c.Flags().StringVar(&since, "since", "", "look at steps saved since then: 90m, 36h, 2d, 2026-12-27 or \"2026-12-27 14:00\"")
 	c.Flags().IntVar(&o.From, "from", 0, "look at what changed after this step")
@@ -96,6 +113,7 @@ func (r *runner) printReview(v app.Review) {
 	}
 	fmt.Fprintf(r.out, "from step %d (saved %s ago) to %s\n", v.FromStep, age(time.Since(v.FromAt)), end)
 	r.printGaps(v.Unreadable)
+	r.printOutside(v)
 
 	gone := pick(app.StateGone, false)
 	if len(gone) == 0 {
@@ -185,6 +203,67 @@ func (r *runner) printReview(v app.Review) {
 	if len(v.Files) > 0 {
 		fmt.Fprintln(r.out, "More about one file: tupley history --path <path>")
 	}
+}
+
+// errOutside ends `tupley review --expect` when a file changed that no pattern names.
+type errOutside struct{ files int }
+
+func (e errOutside) Error() string {
+	return fmt.Sprintf("%s changed outside of --expect", count(e.files, "file"))
+}
+
+// printOutside puts the files that --expect does not name before everything else.
+func (r *runner) printOutside(v app.Review) {
+	if v.Outside == nil {
+		return
+	}
+	fmt.Fprintf(r.out, "\nEXPECTED TO CHANGE: %s\n", strings.Join(v.Expect, "  "))
+	git := slices.ContainsFunc(v.Groups, func(g app.ReviewGroup) bool { return g.GitFiles > 0 })
+	if *v.Outside == 0 {
+		but := ""
+		if v.Incomplete {
+			but += ", as far as the steps can be read"
+		}
+		if git {
+			but += ", apart from files of git itself"
+		}
+		fmt.Fprintf(r.out, "Nothing else changed%s.\n", but)
+		return
+	}
+	var out []app.ReviewFile
+	for _, f := range v.Files {
+		if f.Outside {
+			out = append(out, f)
+		}
+	}
+	rank := map[string]int{app.StateGone: 0, app.StateMoved: 1, app.StateChanged: 2, app.StateNew: 3, app.StateBack: 4}
+	slices.SortStableFunc(out, func(a, b app.ReviewFile) int { return rank[a.State] - rank[b.State] })
+	fmt.Fprintf(r.out, "OUTSIDE OF THAT: %s changed\n", count(len(out), "file"))
+	r.lines(len(out), func(i int) string {
+		f := out[i]
+		p := app.ShowPath(f.Path)
+		switch f.State {
+		case app.StateGone:
+			return fmt.Sprintf("D %s  gone %s", p, when(f.LastStep, f.DeletedIn))
+		case app.StateMoved:
+			return fmt.Sprintf("D %s  possibly moved to %s, %s", p, app.ShowPath(f.MovedTo), when(f.LastStep, f.DeletedIn))
+		case app.StateNew:
+			if f.FirstStep == 0 {
+				return fmt.Sprintf("A %s  new, not in a step yet", p)
+			}
+			return fmt.Sprintf("A %s  new since step %d", p, f.FirstStep)
+		case app.StateBack:
+			return fmt.Sprintf("  %s  deleted %s and there again", p, when(f.LastStep, f.DeletedIn))
+		}
+		if f.FirstStep == 0 {
+			return fmt.Sprintf("M %s  changed, not in a step yet", p)
+		}
+		return fmt.Sprintf("M %s  changed %s, first in step %d", p, count(max(f.Changed, 1), "time"), f.FirstStep)
+	})
+	if git {
+		fmt.Fprintln(r.out, "  and files of git itself")
+	}
+	fmt.Fprintln(r.out, "The lists below have every file, those that were expected too.")
 }
 
 // printGone lists files by the step in which they were gone, with the rest of what

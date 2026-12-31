@@ -202,7 +202,7 @@ make test
 make lint
 ```
 
-`make build VERSION=v0.3.0` sets the version.
+`make build VERSION=v0.3.1` sets the version.
 
 ## Quick start
 
@@ -272,6 +272,7 @@ current directory. For `restore` it is always the current directory.
 | `tupley review` | Shows which files disappeared, appeared and changed over the last steps. |
 | `tupley history --path <path>` | Shows between which steps one file changed or disappeared. |
 | `tupley recover <path> [--from N]` | Brings back one file from a step, and nothing else. |
+| `tupley size` | Shows how much the steps add to the store, and for which paths. |
 | `tupley save` | Saves a step. |
 | `tupley restore <id> [--step N]` | Restores the latest step, or step N. |
 | `tupley log [id]` | Lists steps, newest first (`--limit N`, default 50). |
@@ -403,6 +404,7 @@ tupley rewind 12 --dry-run  # only list what would change
 tupley review                          # the last 50 steps and what changed since
 tupley review --since 2d               # or 90m, 36h, 2026-12-27, "2026-12-27 14:00"
 tupley review --from 12 --to 30        # what changed after step 12, up to step 30; --last 0 for all
+tupley review --from 12 --expect /logs/ --expect '*.tmp'   # what changed outside of these comes first
 tupley history --path config/local.json
 tupley recover config/local.json                       # only says what it would do
 tupley recover config/local.json --from 2 --apply      # writes the file
@@ -417,6 +419,12 @@ tupley recover config/local.json --to old.json --apply # writes it next to the p
   not as deleted.
 - A tool named with a change is the one that the later step was saved for. That is no proof
   that it made the change.
+- `review --expect PATTERN` names what may have changed, in gitignore syntax (`/logs/` at
+  the top, `logs/` anywhere, `'*.tmp'`), and can be repeated. Files that changed and that no
+  pattern names are listed first, in JSON as `"outsideExpected": true` with their number at
+  the top level, and the exit status is 1 if there is one. Files that only stopped being
+  saved do not count, and git's own files are not listed one by one. It sees what the steps
+  have, so it is a check of the workspace and not of what a command did elsewhere.
 - If a step cannot be read, they say which, and that the result is incomplete.
 - `recover` never replaces anything. If there is something at the path, it stops. It
   restores content and permissions, not the time. Everything else stays as it is: other
@@ -444,6 +452,38 @@ That is the local store. With a bucket, the step records that are not in `~/.tup
 have to be read one by one: `review` made 1 request at 5000 steps, `review --last 0` 5,900,
 and without any cache up to 11,300. This was counted on a test server on the same machine; over a
 network it takes longer, and we have not measured that.
+
+### size
+
+```sh
+tupley size              # the last 50 steps
+tupley size --last 0     # all steps
+```
+
+Says how much the steps added to the store, and for which paths. It reads the step
+records and compares each step with the one before; it writes nothing.
+
+- `uploaded` is the sum of what the saves wrote, for the files and for the agent's
+  conversation. `on disk` is the size of the whole session folder, and is shown only for
+  a store on this machine. `tupley status` shows it too.
+- A path is listed with the number of versions that the steps saved of it, the largest
+  one, and the sum of their sizes. The store holds less than that sum when parts of a file
+  stay the same, so read it as "up to". Git's own files are one line, `.git/`.
+- The largest steps are listed with the tool they were saved for and their largest files.
+- A manual `tupley save` that adds 50 MB or more says so. Hook saves print nothing.
+- To leave a path out of the next steps, add it to `.tupleyignore`. Saved steps keep what
+  they have: nothing is deleted, and the store does not shrink.
+
+How fast the store grows depends on what changes between two steps. A workspace of 21 MB
+(300 source files of 3.5 KB and one file of 20 MB), 50 steps each, v0.3.0, local store,
+Apple M3 Max, macOS 27.0.1, synthetic files, each case run once:
+
+| What changes in every step | Store after 50 steps | Per step | Save, median |
+| --- | --- | --- | --- |
+| One line in a source file | +1.6 MB | 0.03 MB | 0.14 s |
+| The 20 MB file is written again, same content | +1.6 MB | 0.03 MB | 0.18 s |
+| 50 KB inside the 20 MB file | +93.5 MB | 1.87 MB | 0.18 s |
+| The whole 20 MB file is new and does not compress | +1001.6 MB | 20 MB | 0.19 s |
 
 ### save
 
