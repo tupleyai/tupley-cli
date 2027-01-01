@@ -682,7 +682,9 @@ func (r *runner) statusCmd() *cobra.Command {
 			}
 			fmt.Fprintf(r.out, "session     %s\nstorage     %s\nagent       %s (hook %s)\npassphrase  %s\n", s.Session, s.Root, s.Agent, hook, s.PassphraseSource)
 			if s.Alerts {
-				fmt.Fprintln(r.out, "alerts      on: a turn ends with a line if files that are not in Git disappeared")
+				fmt.Fprintln(r.out, "alerts      on: a turn ends with a line if files that are not in Git disappeared (`tupley hooks install --no-alert` turns this off)")
+			} else if s.AlertsOff {
+				fmt.Fprintln(r.out, "alerts      off (`tupley hooks install --alert` turns them on)")
 			}
 			if s.SecretsSaved {
 				fmt.Fprintln(r.out, "secrets     saved (.env and the like are in every step)")
@@ -767,7 +769,7 @@ func (r *runner) hooksCmd() *cobra.Command {
 						return err
 					}
 					change += map[bool]string{true: "\nalerts are on: when a turn ends, the agent shows a line if files that are not in Git disappeared (--no-alert turns this off)",
-						false: "\nalerts are off"}[alert]
+						false: "\nalerts are off (--alert turns them on again)"}[alert]
 				}
 				if r.json {
 					return r.print(map[string]any{"agent": agent, "hooksInstalled": install, "change": change, "hookNotice": notice})
@@ -781,8 +783,8 @@ func (r *runner) hooksCmd() *cobra.Command {
 		}
 		sub.Flags().StringVar(&name, "agent", "", "agent name (default: the workspace's agent)")
 		if install {
-			sub.Flags().BoolVar(&alert, "alert", false, "from now on, show a line at the end of a turn if files that are not in Git disappeared (off by default)")
-			sub.Flags().BoolVar(&noAlert, "no-alert", false, "turn that off again")
+			sub.Flags().BoolVar(&alert, "alert", false, "show a line at the end of a turn if files that are not in Git disappeared; this is the default, and the flag turns it on again")
+			sub.Flags().BoolVar(&noAlert, "no-alert", false, "do not show that line")
 			sub.MarkFlagsMutuallyExclusive("alert", "no-alert")
 		}
 		c.AddCommand(sub)

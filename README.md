@@ -202,7 +202,7 @@ make test
 make lint
 ```
 
-`make build VERSION=v0.3.1` sets the version.
+`make build VERSION=v0.3.2` sets the version.
 
 ## Quick start
 
@@ -328,12 +328,13 @@ To add or remove the hook later, use `tupley hooks install` and
 ### A line when something disappeared
 
 ```sh
-tupley hooks install --alert      # on, for this workspace; add --agent codex for a second agent
-tupley hooks install --no-alert   # off again
+tupley hooks install --no-alert   # off, for this workspace
+tupley hooks install --alert      # on again
 ```
 
-This is a prototype and off by default. When a turn of Claude Code or Codex ends and files
-are gone that were there when it began and are not in Git, the agent shows one line:
+On by default since v0.3.2; before that you had to ask for it. When a turn of Claude Code
+or Codex ends and files are gone that were there when it began and are not in Git, the
+agent shows one line:
 
 ```
 Tupley: 1 file that is not in Git disappeared during this turn: .env. All changes: tupley review --from 4. Bring one back: tupley recover .env --from 4
@@ -355,7 +356,13 @@ It says nothing about:
   `tupley review` still lists it;
 - files that no step has: ignored ones, and secret files where they are not saved;
 - files in Git, also if they had changes that were not committed;
-- the turn that was running when you turned it on.
+- the turn that was running when you turned it on again.
+
+A workspace set up with v0.3.0 or v0.3.1 gets the line after the update, with nothing to
+run, because its hook at the end of a turn is already the right one. One set up before
+v0.3.0 needs `tupley hooks install` once. `tupley status` shows whether it is on. OpenCode
+has no way to show it. If making the line fails, the hook still ends with 0 and the agent
+goes on.
 
 The interactive programs show the line. `claude -p` has it only with
 `--output-format stream-json --verbose --include-hook-events`, and `codex exec` does not

@@ -58,14 +58,26 @@ func TestAlert(t *testing.T) {
 		}
 	}
 
-	none("off by default", turn("a", func() { p.rm("notes/b.md") }))
+	// On without asking: init says so, status too, and the first turn already has it.
+	if out := p.m.ok(p.ws, "status"); !strings.Contains(out, "alerts      on") || !strings.Contains(out, "--no-alert") {
+		t.Errorf("status:\n%s", out)
+	}
+	if got := turn("a", func() { p.rm("notes/b.md") }); !strings.Contains(got, "1 file that is not in Git disappeared during this turn: notes/b.md.") {
+		t.Errorf("on by default: %q", got)
+	}
+	// Off, and on again: what went missing meanwhile is not reported later.
+	if out := p.m.ok(p.ws, "hooks", "install", "--no-alert"); !strings.Contains(out, "alerts are off") {
+		t.Errorf("install says %s", out)
+	}
+	if out := p.m.ok(p.ws, "status"); !strings.Contains(out, "alerts      off") {
+		t.Errorf("status:\n%s", out)
+	}
+	p.write("notes/e.md", "e")
+	none("turned off", turn("a2", func() { p.rm("notes/e.md") }))
 	if out := p.m.ok(p.ws, "hooks", "install", "--alert"); !strings.Contains(out, "alerts are on") {
 		t.Errorf("install says %s", out)
 	}
-	if out := p.m.ok(p.ws, "status"); !strings.Contains(out, "alerts      on") {
-		t.Errorf("status:\n%s", out)
-	}
-	none("deleted before it was on", turn("b", func() {}))
+	none("deleted before it was on again", turn("b", func() {}))
 
 	got := turn("c", func() {
 		p.rm(".env")
@@ -110,11 +122,41 @@ func TestAlert(t *testing.T) {
 	// Without Git nothing else has the file.
 	q := newPlace(t, map[string]string{"README.md": "hi", "a.txt": "a"}).init()
 	q.rm(".git")
-	q.m.ok(q.ws, "hooks", "install", "--alert")
 	q.k.prompt("x")
 	q.k.full("toolu_x", func() { q.rm("a.txt") })
 	if got := q.stopAsInstalled(); !strings.Contains(got, "a.txt") {
 		t.Errorf("without Git: %q", got)
 	}
 	q.m.fails("no way to show an alert", q.ws, "hooks", "install", "--agent", "opencode", "--alert")
+}
+
+// A workspace that v0.3.0 or v0.3.1 set up has no word about alerts in its config, or
+// "alerts": true. Both are on now. Only false is off, and v0.3.1 reads that as off too.
+func TestAlertDefaultForOlderConfig(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, map[string]string{"README.md": "hi", "a.txt": "a", "b.txt": "b"})
+	out := p.m.ok(p.ws, "init")
+	if !strings.Contains(out, "when a turn ends, the agent shows a line") || !strings.Contains(out, "--no-alert") {
+		t.Errorf("init does not say that alerts are on:\n%s", out)
+	}
+	cfg := read(t, p.path(".tupley/config.json"))
+	if strings.Contains(cfg, "alerts") {
+		t.Errorf("a new config names alerts:\n%s", cfg)
+	}
+	turn := func(name string, do func()) string {
+		t.Helper()
+		p.k.prompt(name)
+		p.k.full("toolu_"+name, do)
+		return p.stopAsInstalled()
+	}
+	if got := turn("a", func() { p.rm("a.txt") }); !strings.Contains(got, "a.txt") {
+		t.Errorf("no word in the config: %q", got)
+	}
+	p.m.ok(p.ws, "hooks", "install", "--no-alert")
+	if cfg := read(t, p.path(".tupley/config.json")); !strings.Contains(cfg, `"alerts": false`) {
+		t.Errorf("off is not in the config:\n%s", cfg)
+	}
+	if got := turn("b", func() { p.rm("b.txt") }); got != "" {
+		t.Errorf("off: %q", got)
+	}
 }

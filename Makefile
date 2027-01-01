@@ -1,4 +1,4 @@
-VERSION ?= v0.3.1
+VERSION ?= v0.3.2
 LDFLAGS := -s -w -X main.version=$(VERSION)
 BUILD   := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 

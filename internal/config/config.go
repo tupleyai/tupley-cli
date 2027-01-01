@@ -48,9 +48,14 @@ type Workspace struct {
 	// Secrets says whether saves include the secret files of the workspace:
 	// SecretsSave, SecretsSkip, or "" for the default of the storage.
 	Secrets string `json:"secrets,omitempty"`
-	// Alerts asks for a line at the end of a turn if files that are not in Git are gone.
-	Alerts bool `json:"alerts,omitempty"`
+	// Alerts says whether a turn ends with a line if files that are not in Git are gone.
+	// It is on unless this is false: v0.3.0 and v0.3.1 wrote true to turn it on, and
+	// nothing otherwise.
+	Alerts *bool `json:"alerts,omitempty"`
 }
+
+// AlertsOn reports whether the workspace wants the line at the end of a turn.
+func (w Workspace) AlertsOn() bool { return w.Alerts == nil || *w.Alerts }
 
 // Values of Workspace.Secrets and of TUPLEY_SECRETS.
 const (

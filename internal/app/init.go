@@ -48,6 +48,8 @@ type InitResult struct {
 	SkippedSecrets []string `json:"skippedSecrets"`
 	IgnoredDirs    []string `json:"ignoredDirs"`
 	HookNotice     string   `json:"hookNotice,omitempty"`
+	// Alerts says that a turn ends with a line if files that are not in Git are gone.
+	Alerts bool `json:"alerts"`
 	// Passphrase is set only when it was generated just now.
 	Passphrase string   `json:"passphrase,omitempty"`
 	Changes    []string `json:"changes"`
@@ -228,6 +230,10 @@ func (a *App) Init(ctx context.Context, o InitOptions) (InitResult, error) {
 		r.HookNotice = joinNotices(r.HookNotice, notice)
 		r.Changes = append(r.Changes, change)
 	}
+	if r.Hooks && alertsShown(cfg) {
+		r.Alerts = true
+		r.Changes = append(r.Changes, AlertsNote)
+	}
 	if r.Hooks && !attach {
 		// Without this the first tool call could not be undone.
 		step, err := a.saveLocked(ctx, o.Workspace, []Request{{Trigger: "manual", note: meta.NoteBaseline}})
@@ -261,6 +267,9 @@ func ignoredDirs(ws string) []string {
 	}
 	return out
 }
+
+// AlertsNote says what the line at the end of a turn is and how to turn it off.
+const AlertsNote = "when a turn ends, the agent shows a line if files that are not in Git disappeared (`tupley hooks install --no-alert` turns this off)"
 
 func joinNotices(a, b string) string {
 	if a == "" || b == "" {

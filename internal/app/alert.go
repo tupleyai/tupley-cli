@@ -15,8 +15,16 @@ import (
 )
 
 // The alert is a line at the end of an agent's turn that names files which are gone
-// and not in Git. It is off unless the workspace asks for it, and nothing leaves the
-// machine.
+// and not in Git. It is on unless the workspace turned it off, and nothing leaves the
+// machine. Only Claude Code and Codex can show it.
+
+func showsAlerts(agent string) bool { return agent == "claude-code" || agent == "codex" }
+
+// alertsShown reports whether a turn in this workspace can end with the line: it is
+// on, and the hook of an agent that can show it is installed.
+func alertsShown(cfg config.Workspace) bool {
+	return cfg.AlertsOn() && slices.ContainsFunc(hookAgents(cfg), showsAlerts)
+}
 
 // CanAlert returns an error if an agent cannot show the line to its user. An empty name
 // stands for the agent of the workspace.
@@ -28,7 +36,7 @@ func (a *App) CanAlert(ws, agent string) error {
 		}
 		agent = cfg.Agent
 	}
-	if agent != "claude-code" && agent != "codex" {
+	if !showsAlerts(agent) {
 		return fmt.Errorf("%s has no way to show an alert; only claude-code and codex do (--agent)", agent)
 	}
 	return nil
@@ -43,11 +51,14 @@ func (a *App) SetAlerts(ws string, on bool) error {
 	if !ok {
 		return fmt.Errorf("%s is not set up: run `tupley init`", ws)
 	}
-	if cfg.Alerts == on {
+	was := cfg.AlertsOn()
+	if cfg.Alerts != nil && was == on {
 		return nil
 	}
-	cfg.Alerts = on
-	_ = os.Remove(turnsFile(ws)) // where a turn began is only noted while this is on
+	cfg.Alerts = &on
+	if was != on {
+		_ = os.Remove(turnsFile(ws)) // where a turn began is only noted while this is on
+	}
 	return config.SaveWorkspace(ws, cfg)
 }
 
@@ -69,7 +80,7 @@ func isBuildOutput(p string) bool {
 // to say. Every file is named once, because the next turn starts from here.
 func (a *App) TurnAlert(ctx context.Context, ws string, r Request) (string, error) {
 	cfg, ok, err := workspaceConfig(ws)
-	if err != nil || !ok || !cfg.Alerts || r.AgentSessionID == "" {
+	if err != nil || !ok || !cfg.AlertsOn() || r.AgentSessionID == "" {
 		return "", err
 	}
 	unlock, err := lock(ctx, ws, true)

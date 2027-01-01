@@ -59,7 +59,7 @@ func (a *App) SaveBefore(ctx context.Context, ws string, r Request) (*meta.Step,
 		rememberCall(ws, call, head)
 	}
 	if prompt && r.AgentSessionID != "" {
-		if cfg, _, err := workspaceConfig(ws); err == nil && cfg.Alerts {
+		if cfg, _, err := workspaceConfig(ws); err == nil && cfg.AlertsOn() {
 			rememberTurn(ws, r.AgentSessionID, head)
 		}
 	}
