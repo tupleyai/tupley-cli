@@ -209,32 +209,40 @@ New in v0.4.0. Tupley on Windows is one native `tupley.exe`, for x86-64 and arm6
 - **Hooks need no shell.** Claude Code starts `tupley.exe` itself (`command` with `args`),
   and Codex gets a PowerShell line (`commandWindows`). `tupley init` writes the right
   form, and `tupley hooks install` replaces a hook that was written for another system.
-- **A running agent is not detected.** On macOS and Linux, `undo` and `rewind` refuse
-  while the agent's process still runs in the workspace. On Windows, Tupley cannot see
-  that yet, so close the agent first.
-- **No permission bits.** Windows has none. A step brings back a file's content, and a
-  read-only file stays read-only, but nothing else of a mode. A step that was saved on
-  Windows gets plain modes when it is restored on macOS or Linux, and a step from there
-  can show files as changed on Windows for their mode alone. We have not run either.
+- **A running agent is seen**, as on macOS and Linux, since v0.4.1: `undo` and `rewind`
+  refuse while Claude Code or Codex still runs in the workspace. Tupley reads the process
+  list of Windows itself, and does not see the processes of another user.
+- **No permission bits.** Windows has none but read-only. A file that is new on Windows is
+  saved as 0644 and a directory as 0755. A mode that came with a step from macOS or Linux
+  (a script that can be run, a file only you can read) stays in the steps that Windows
+  saves after it, so it is there again when the step goes back to such a system, and no
+  file counts as changed for its mode alone.
 - **Links.** A symbolic link is saved with `/` in its target, so that a step works on
   another system. Creating one on Windows needs Developer Mode or an administrator, as
-  for every program.
-- **File names.** A step with a name that Windows forbids (`"`, `:`, a line break and so
-  on) cannot be restored on Windows.
+  for every program. Without that, the link is named with this reason and everything
+  else is put back.
+- **File names.** A step from macOS or Linux can hold names that Windows cannot: with
+  `"`, `:` or a line break, with a dot or a space at the end, a reserved name such as
+  `NUL`, or two names that differ only in case. Everything else is put back, and each
+  file that was not written is listed with the reason (`notWritten` with `--json`). The
+  step still has those files; steps that are saved on Windows after it do not.
+  `recover` of such a file needs `--to` with another name.
 - **Printed commands** are written for PowerShell.
 
-What has been run, all on hosted Windows Server 2025 machines and none on a desktop PC
-of ours: the tests on every change (see [What is tested](#what-is-tested)); on
-2027-01-01, `install.ps1` in Windows PowerShell 5.1 and PowerShell 7, with a wrong
-checksum, a missing one and a server that is down; and on the same day the real
-programs of Claude Code 2.1.358 and Codex CLI 0.180.0, both against **a scripted server
-in place of the model**, with the same session as on macOS: five commands, then undo and
-rewind to each step, a resume each time, the step before a prompt and the alert. The
-released v0.4.0 was then installed with the command above on Windows Server 2025
-(x86-64) and on Windows 11 (arm64), and `init`, `save`, `review` and `undo` brought a
-deleted file back on both. That is all the arm64 build has been through: the tests do
-not run there. Not run on Windows: a real model, OpenCode, a real bucket and the live
-Tupley Cloud (the tests use stand-ins for both there, as elsewhere).
+What has been run, all on hosted machines (Windows Server 2025 on x86-64 and Windows 11
+on arm64) and none on a desktop PC of ours: the tests on every change, on both (see
+[What is tested](#what-is-tested)), and with them steps that go from Linux to Windows
+and back. On 2027-01-01, `install.ps1` in Windows PowerShell 5.1 and PowerShell 7, with
+a wrong checksum, a missing one and a server that is down. On the same day, on both
+machines, the real programs of Claude Code 2.1.358, Codex CLI 0.180.0 and OpenCode
+2.7.0, all against **a scripted server in place of the model**. Claude Code and Codex
+got the same session as on macOS: five commands, then undo and rewind to each step, a
+resume each time, the step before a prompt, the alert, and an undo while the program
+waited for its model, which was refused with the name and number of the process.
+OpenCode got the five commands, an undo, and a restore and resume in a second home.
+The released v0.4.0 was installed with the command above on both machines. Not run on
+Windows: a real model, a real bucket and the live Tupley Cloud (the tests use stand-ins
+for both there, as elsewhere).
 
 ## Build
 
@@ -247,7 +255,7 @@ make test
 make lint
 ```
 
-`make build VERSION=v0.4.0` sets the version.
+`make build VERSION=v0.4.1` sets the version.
 
 ## Quick start
 
@@ -729,10 +737,12 @@ Automated, with `make test`, always with the real `tupley` binary for the comman
 - Tupley Cloud against a fake API, including renewal and caching of credentials and
   the answer 402 `plan_limit`.
 
-On Windows (x86-64, a hosted Windows Server machine), on every change, in
-[CI](.github/workflows/ci.yml): the same tests. Those that need permission bits are left
-out there, since Windows has none, and so is the check for a running agent. See
-[Windows](#windows).
+On Windows (x86-64 and arm64, hosted machines) and on Linux on arm64, on every change, in
+[CI](.github/workflows/ci.yml): the same tests. Two are left out on Windows, because they
+need a file that nobody may read, and Windows has no permission bits. Also on every
+change: a workspace with an executable file, a file only its owner may read, links, and
+names that Windows forbids is saved on Linux, restored and saved again on Windows, and
+restored on Linux, and the same the other way around. See [Windows](#windows).
 
 On Linux (x86-64) and macOS, on every change, in [CI](.github/workflows/ci.yml): `make test`
 as above, and [`testdata/sandbox`](testdata/sandbox): in a Debian container, as an
@@ -800,6 +810,20 @@ of the model**: hooks after each tool call and at the end, restore into another
 path, and `claude -p --resume` from the last and from earlier steps, which sent the
 earlier conversation to the server.
 
+Automated in the same way, run on 2027-01-01 on hosted machines with Ubuntu (x86-64),
+Windows Server 2025 (x86-64) and Windows 11 (arm64): Claude Code 2.1.358 and Codex CLI
+0.180.0, with the session above and one more check: while the real program waited for
+its model, `undo` refused and named the process. On this Mac that check ran with the
+programs installed here. OpenCode 2.7.0 (`@opencode/cli`) ran on those three machines
+and on hosted macOS, again against the scripted server: five commands, one step for
+each round of tool calls and one at the end, `undo`, back to the end with `rewind`, then
+a restore from the store in a second home, the import of the session there, and a
+resume that sent the server all earlier results.
+
+```sh
+TUPLEY_TEST_OPENCODE=$(which opencode) go test -run RealAgent/opencode ./internal/cli
+```
+
 Never run:
 
 - a session with the real Claude model;
@@ -810,9 +834,8 @@ Never run:
 - undo in a workspace of the Claude or Codex desktop app;
 - v0.3 against the live Tupley Cloud, `review`, `history` and `recover` included, and those
   three on a real bucket;
-- OpenCode itself. Its adapter follows the documentation and source;
-- a hosted sandbox provider, and Linux on arm64 beyond compiling for it;
-- the real agents on Linux. The runs with Claude Code and Codex above were on macOS.
+- OpenCode with a real model, and its desktop app;
+- a hosted sandbox provider.
 
 By hand against the live Tupley Cloud (api.tupley.ai) on 2026-12-27, with v0.2.0: init,
 saves from hook calls, undo, restore of an earlier step on a clean machine, and the
