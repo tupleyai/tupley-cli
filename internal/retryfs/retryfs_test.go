@@ -27,4 +27,11 @@ func TestRenameOverOpenFile(t *testing.T) {
 	if b, err := ReadFile(to); err != nil || string(b) != "new" {
 		t.Errorf("%q %v", b, err)
 	}
+	if f, err = os.Open(to); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { f.Close() })
+	if err := Remove(to); err != nil {
+		t.Fatal(err)
+	}
 }

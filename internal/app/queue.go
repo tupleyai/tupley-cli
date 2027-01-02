@@ -68,11 +68,11 @@ func takeQueue(ws string) ([]Request, error) {
 			continue
 		}
 		p := filepath.Join(queueDir(ws), e.Name())
-		b, err := os.ReadFile(p)
+		b, err := retryfs.ReadFile(p) // the hook that wrote it may not be done with it
 		if err != nil {
 			return nil, err
 		}
-		if err := os.Remove(p); err != nil {
+		if err := retryfs.Remove(p); err != nil {
 			return nil, err
 		}
 		var r Request

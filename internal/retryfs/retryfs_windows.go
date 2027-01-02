@@ -36,3 +36,8 @@ func ReadFile(name string) (b []byte, err error) {
 	})
 	return b, err
 }
+
+// Remove is os.Remove, but waits a moment for others to close the file.
+func Remove(name string) error {
+	return retry(func() error { return os.Remove(name) })
+}
