@@ -493,16 +493,13 @@ func TestRewindGit(t *testing.T) {
 }
 
 func TestRewindWhileAgentRuns(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("running agents are not looked for on Windows, which has no ps and lsof")
-	}
 	m := newMachine(t, noAgentEnv...)
 	ws := tempDir(t)
 	k := newTalk(t, m, "claude-code", ws, agentID)
 	m.ok(ws, "init")
 	k.call("toolu_1", func() { write(t, filepath.Join(ws, "f"), "1", 0o644) })
 	// Any program called claude will do. This one waits for its input.
-	claude := filepath.Join(tempDir(t), "claude")
+	claude := filepath.Join(tempDir(t), "claude"+filepath.Ext(binary)) // .exe on Windows
 	b, err := os.ReadFile(binary)
 	if err != nil {
 		t.Fatal(err)
@@ -511,7 +508,11 @@ func TestRewindWhileAgentRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(claude, "save", "--hook")
-	cmd.Dir, cmd.Env = ws, append(os.Environ(), "HOME="+tempDir(t))
+	dir := ws
+	if runtime.GOOS == "windows" {
+		dir = strings.ToUpper(ws) // the same directory there
+	}
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), homeEnv(tempDir(t))...)
 	in, _ := cmd.StdinPipe()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
