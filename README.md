@@ -202,6 +202,37 @@ snapshot API. What has and has not been run is in [What is tested](#what-is-test
   and very long paths can make sessions of subdirectories impossible to restore
   elsewhere. The command then says so and changes nothing.
 
+## Windows
+
+New in v0.4.0. Tupley on Windows is one native `tupley.exe`, for x86-64 and arm64.
+
+- **Hooks need no shell.** Claude Code starts `tupley.exe` itself (`command` with `args`),
+  and Codex gets a PowerShell line (`commandWindows`). `tupley init` writes the right
+  form, and `tupley hooks install` replaces a hook that was written for another system.
+- **A running agent is not detected.** On macOS and Linux, `undo` and `rewind` refuse
+  while the agent's process still runs in the workspace. On Windows, Tupley cannot see
+  that yet, so close the agent first.
+- **No permission bits.** Windows has none. A step brings back a file's content, and a
+  read-only file stays read-only, but nothing else of a mode. A step that was saved on
+  Windows gets plain modes when it is restored on macOS or Linux, and a step from there
+  can show files as changed on Windows for their mode alone. We have not run either.
+- **Links.** A symbolic link is saved with `/` in its target, so that a step works on
+  another system. Creating one on Windows needs Developer Mode or an administrator, as
+  for every program.
+- **File names.** A step with a name that Windows forbids (`"`, `:`, a line break and so
+  on) cannot be restored on Windows.
+- **Printed commands** are written for PowerShell.
+
+What has been run, all on hosted Windows Server 2025 machines and none on a desktop PC
+of ours: the tests on every change (see [What is tested](#what-is-tested)); on
+2027-01-01, `install.ps1` in Windows PowerShell 5.1 and PowerShell 7, with a wrong
+checksum, a missing one and a server that is down; and on the same day the real
+programs of Claude Code 2.1.358 and Codex CLI 0.180.0, both against **a scripted server
+in place of the model**, with the same session as on macOS: five commands, then undo and
+rewind to each step, a resume each time, the step before a prompt and the alert. Not run
+on Windows: a real model, the arm64 build, OpenCode, a real bucket and the live Tupley
+Cloud (the tests use stand-ins for both there, as elsewhere).
+
 ## Build
 
 Needs Go 1.27 or later.
