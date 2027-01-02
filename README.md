@@ -36,6 +36,17 @@ curl -fsSL https://tupley.ai/install.sh | sh
 macOS and Linux, x86-64 and arm64. The script puts one file in `~/.local/bin`,
 checks its SHA-256, never uses sudo and never edits your shell profile.
 
+On Windows (x86-64 and arm64, new in v0.4.0), in PowerShell:
+
+```powershell
+irm https://tupley.ai/install.ps1 | iex
+```
+
+It puts `tupley.exe` in `AppData\Local\Programs\tupley` in your user folder, checks
+its SHA-256, needs no administrator rights and does not change your `PATH`. Tupley on
+Windows is a native program: it needs no WSL and no Git Bash. See
+[Windows](#windows) for what differs there.
+
 Or with [Homebrew](https://brew.sh):
 
 ```sh
@@ -197,12 +208,12 @@ Needs Go 1.27 or later.
 
 ```sh
 make build     # bin/tupley
-make cross     # bin/tupley-{linux,darwin}-{amd64,arm64}, without CGO
+make cross     # bin/tupley-{linux,darwin}-{amd64,arm64} and bin/tupley-windows-{amd64,arm64}.exe, without CGO
 make test
 make lint
 ```
 
-`make build VERSION=v0.3.2` sets the version.
+`make build VERSION=v0.4.0` sets the version.
 
 ## Quick start
 
@@ -683,6 +694,11 @@ Automated, with `make test`, always with the real `tupley` binary for the comman
 - failed uploads, crashes, competing writers, and a lost or damaged cache;
 - Tupley Cloud against a fake API, including renewal and caching of credentials and
   the answer 402 `plan_limit`.
+
+On Windows (x86-64, a hosted Windows Server machine), on every change, in
+[CI](.github/workflows/ci.yml): the same tests. Those that need permission bits are left
+out there, since Windows has none, and so is the check for a running agent. See
+[Windows](#windows).
 
 On Linux (x86-64) and macOS, on every change, in [CI](.github/workflows/ci.yml): `make test`
 as above, and [`testdata/sandbox`](testdata/sandbox): in a Debian container, as an

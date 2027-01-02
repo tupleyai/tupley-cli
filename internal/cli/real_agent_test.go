@@ -150,6 +150,15 @@ func (m *model) codex(w http.ResponseWriter, r *http.Request) {
 		obj{"type": "response.completed", "response": obj{"id": "r", "usage": obj{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}})
 }
 
+// tomlKey quotes a path as a TOML key. A Windows path has backslashes, which only a
+// literal string leaves alone.
+func tomlKey(p string) string {
+	if strings.Contains(p, `\`) && !strings.Contains(p, "'") {
+		return "'" + p + "'"
+	}
+	return `"` + p + `"`
+}
+
 func TestRealAgent(t *testing.T) {
 	for _, agent := range []string{"claude-code", "codex"} {
 		t.Run(agent, func(t *testing.T) {
@@ -185,7 +194,7 @@ func TestRealAgent(t *testing.T) {
 				if agent == "codex" {
 					args = []string{"exec", "-C", ws, "--skip-git-repo-check", "-s", "danger-full-access", "-c", `approval_policy="never"`,
 						"-c", "model_provider=fake", "-c", `model_providers.fake={name="fake",base_url="` + srv.URL + `/v1",wire_api="responses",env_key="FAKEKEY"}`,
-						"--dangerously-bypass-hook-trust", "-c", `projects={"` + ws + `"={trust_level="trusted"}}`}
+						"--dangerously-bypass-hook-trust", "-c", `projects={` + tomlKey(ws) + `={trust_level="trusted"}}`}
 					if resume != "" {
 						args = append(args, "resume", resume)
 					}
@@ -194,11 +203,11 @@ func TestRealAgent(t *testing.T) {
 				cmd := exec.Command(program, args...)
 				cmd.Dir = ws
 				for _, kv := range os.Environ() {
-					if n, _, _ := strings.Cut(kv, "="); !strings.HasPrefix(n, "TUPLEY_") && !strings.HasPrefix(n, "CLAUDE") && !strings.HasPrefix(n, "ANTHROPIC") && !strings.HasPrefix(n, "CODEX") {
+					if n, _, _ := strings.Cut(strings.ToUpper(kv), "="); !strings.HasPrefix(n, "TUPLEY_") && !strings.HasPrefix(n, "CLAUDE") && !strings.HasPrefix(n, "ANTHROPIC") && !strings.HasPrefix(n, "CODEX") && n != "HOME" && n != "USERPROFILE" {
 						cmd.Env = append(cmd.Env, kv)
 					}
 				}
-				cmd.Env = append(append(cmd.Env, "HOME="+m.home), m.env...)
+				cmd.Env = append(append(cmd.Env, homeEnv(m.home)...), m.env...)
 				out, err := cmd.CombinedOutput()
 				if err != nil {
 					t.Fatalf("%s: %v\n%s", program, err, out)
