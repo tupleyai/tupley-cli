@@ -232,15 +232,15 @@ func (claudeCode) InstallHooks(workspace, home, tupleyBin string) error {
 	if _, _, err := claudeProjectName(workspace); err != nil {
 		return err
 	}
-	cmd, err := hookCommand("claude-code", tupleyBin)
+	spec, err := newHookSpec("claude-code", tupleyBin)
 	if err != nil {
 		return err
 	}
-	return editHookFile(claudeSettings(workspace), claudeEvents, cmd)
+	return editHookFile(claudeSettings(workspace), claudeEvents, spec)
 }
 
 func (claudeCode) UninstallHooks(workspace, home string) error {
-	return editHookFile(claudeSettings(workspace), nil, "")
+	return editHookFile(claudeSettings(workspace), nil, nil)
 }
 
 func (claudeCode) ParseHook(stdin []byte) (HookEvent, error) {

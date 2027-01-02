@@ -27,6 +27,9 @@ type App struct {
 	Agents []AgentAdapter
 	// Warn receives messages for the user that are not errors.
 	Warn func(format string, args ...any)
+	// HookAgent names the agent that runs the hook, if the hook command said so with
+	// a flag. Otherwise HookAgentEnv does.
+	HookAgent string
 
 	secrets []string
 }

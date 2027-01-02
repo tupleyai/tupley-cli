@@ -15,6 +15,9 @@ import (
 var version = "dev"
 
 func main() {
+	if code, done := guardHook(os.Args[1:]); done {
+		os.Exit(code)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	os.Exit(cli.Main(ctx, version, bridge.All(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))

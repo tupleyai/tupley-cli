@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -55,12 +56,26 @@ var readOnlyTools = []string{
 	"update_plan", "view_image", "request_user_input", // Codex
 }
 
-func hookCommand(agent, bin string) (string, error) {
+// windowsHooks says that hook commands are written for Windows, where no POSIX shell
+// is sure to read them.
+var windowsHooks = runtime.GOOS == "windows"
+
+// hookSpec is what a hook has to start: this binary, for this agent.
+type hookSpec struct{ agent, bin string }
+
+func newHookSpec(agent, bin string) (*hookSpec, error) {
 	if bin == "" || strings.ContainsFunc(bin, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		return "", fmt.Errorf("invalid tupley binary path %q", bin)
+		return nil, fmt.Errorf("invalid tupley binary path %q", bin)
 	}
 	if !filepath.IsAbs(bin) && filepath.Base(bin) != bin {
-		return "", fmt.Errorf("tupley binary must be an absolute path or a bare command name, got %q", bin)
+		return nil, fmt.Errorf("tupley binary must be an absolute path or a bare command name, got %q", bin)
+	}
+	return &hookSpec{agent, bin}, nil
+}
+
+func hookCommand(agent, bin string) (string, error) {
+	if _, err := newHookSpec(agent, bin); err != nil {
+		return "", err
 	}
 	return HookAgentEnv + "=" + agent + " " + shellQuote(bin) + hookSuffix, nil
 }
@@ -73,12 +88,60 @@ func alertCommand(command string) string {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+// winHookArgs are what a Windows hook passes instead of the variables and
+// redirections of the POSIX line: the same, said with flags.
+func winHookArgs(agent string, alert bool) []string {
+	args := []string{"save", "--hook", "--from", agent}
+	if alert {
+		args = append(args, "--alert")
+	}
+	return args
+}
+
+// powershellCommand writes a command line for PowerShell, which Codex uses for hooks
+// on Windows. A plain path needs no quotes, and then cmd.exe reads the line the same
+// way. A quoted program only runs after the call operator.
+func powershellCommand(bin string, args []string) string {
+	plain := !strings.ContainsFunc(bin, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(`:\/._-~`, r))
+	})
+	if !plain {
+		bin = "& '" + strings.ReplaceAll(bin, "'", "''") + "'"
+	}
+	return bin + " " + strings.Join(args, " ")
+}
+
+// handler is the entry for one event.
+func (s *hookSpec) handler(ev hookEvent) commandHandler {
+	alert := ev.name == "Stop"
+	h := commandHandler{Type: "command", Timeout: ev.timeout, StatusMessage: "Saving Tupley checkpoint"}
+	switch {
+	case !windowsHooks:
+		h.Command, _ = hookCommand(s.agent, s.bin)
+		if alert {
+			h.Command = alertCommand(h.Command)
+		}
+	case s.agent == "claude-code":
+		// With args Claude Code starts the program itself, whatever shell it has.
+		h.Command, h.Args = s.bin, winHookArgs(s.agent, alert)
+	default:
+		h.Command = powershellCommand(s.bin, winHookArgs(s.agent, alert))
+		h.CommandWindows = h.Command
+	}
+	return h
+}
+
 func isTupleyHandler(raw json.RawMessage) bool {
 	var h struct {
-		Command string `json:"command"`
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
 	}
-	return json.Unmarshal(raw, &h) == nil &&
-		(strings.HasSuffix(h.Command, hookSuffix) || strings.TrimSpace(h.Command) == "tupley save --hook")
+	if json.Unmarshal(raw, &h) != nil {
+		return false
+	}
+	return strings.HasSuffix(h.Command, hookSuffix) || strings.TrimSpace(h.Command) == "tupley save --hook" ||
+		strings.Contains(h.Command, " save --hook --from ") ||
+		len(h.Args) > 3 && slices.Equal(h.Args[:3], []string{"save", "--hook", "--from"})
 }
 
 // object is a JSON object that remembers key order and leaves values untouched.
@@ -160,22 +223,24 @@ func encode(v any) json.RawMessage {
 }
 
 type commandHandler struct {
-	Type          string `json:"type"`
-	Command       string `json:"command"`
-	Timeout       int    `json:"timeout"`
-	StatusMessage string `json:"statusMessage"`
+	Type           string   `json:"type"`
+	Command        string   `json:"command"`
+	Args           []string `json:"args,omitempty"`
+	CommandWindows string   `json:"commandWindows,omitempty"`
+	Timeout        int      `json:"timeout"`
+	StatusMessage  string   `json:"statusMessage"`
 }
 
 // editHookFile puts exactly one tupley handler under each event, or removes
-// all of them when command is empty. The user's own hooks keep their position:
+// all of them when spec is nil. The user's own hooks keep their position:
 // Codex ties hook trust to it.
-func editHookFile(path string, events []hookEvent, command string) error {
+func editHookFile(path string, events []hookEvent, spec *hookSpec) error {
 	data, err := os.ReadFile(path)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
 		return err
 	}
-	if missing && command == "" {
+	if missing && spec == nil {
 		return nil
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
@@ -199,7 +264,7 @@ func editHookFile(path string, events []hookEvent, command string) error {
 	}
 
 	todo := events
-	if command == "" {
+	if spec == nil {
 		todo = nil
 		for _, name := range hooks.keys {
 			todo = append(todo, hookEvent{name: name})
@@ -209,17 +274,13 @@ func editHookFile(path string, events []hookEvent, command string) error {
 	for _, e := range todo {
 		ev := e.name
 		var handler json.RawMessage
-		if command != "" {
-			command := command
-			if ev == "Stop" {
-				command = alertCommand(command)
-			}
-			handler = encode(commandHandler{"command", command, e.timeout, "Saving Tupley checkpoint"})
+		if spec != nil {
+			handler = encode(spec.handler(e))
 		}
 		var groups []json.RawMessage
 		if raw, ok := hooks.vals[ev]; ok {
 			if json.Unmarshal(raw, &groups) != nil {
-				if command == "" {
+				if spec == nil {
 					continue // not ours
 				}
 				return bad(`"hooks.` + ev + `"`)

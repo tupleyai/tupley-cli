@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,7 +59,7 @@ func (a *App) HookRequest(ws string, fixed bool, payload []byte, req Request) (s
 		return ws, req, err
 	}
 	name := cfg.Agent
-	if n := os.Getenv(HookAgentEnv); n != "" {
+	if n := cmp.Or(a.HookAgent, os.Getenv(HookAgentEnv)); n != "" {
 		name = n
 	}
 	agent, err := a.agent(name)

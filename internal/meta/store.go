@@ -16,13 +16,13 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 
 	"github.com/tupleyai/tupley-cli/internal/engine"
+	"github.com/tupleyai/tupley-cli/internal/flock"
 )
 
 // ErrNotFound means the object does not exist.
@@ -84,7 +84,7 @@ func (s fileStore) PutIf(ctx context.Context, key string, data []byte, ifVersion
 		return "", err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err := flock.Lock(lock); err != nil {
 		return "", fmt.Errorf("lock %s: %w", filepath.Dir(p), err)
 	}
 	_, current, err := s.Get(ctx, key)

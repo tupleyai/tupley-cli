@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/oklog/ulid/v2"
 
 	"github.com/tupleyai/tupley-cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/flock"
 )
 
 // Request asks for a save. Requests wait as files in <workspace>/.tupley/queue,
@@ -100,11 +100,11 @@ func lock(ctx context.Context, ws string, wait bool) (unlock func(), err error) 
 		return nil, err
 	}
 	for {
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err = flock.TryLock(f)
 		if err == nil {
 			return func() { f.Close() }, nil
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+		if !errors.Is(err, flock.ErrBusy) {
 			f.Close()
 			return nil, err
 		}

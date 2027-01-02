@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -37,6 +36,10 @@ type runner struct {
 	in      io.Reader
 	out     io.Writer
 	err     io.Writer
+	// In a hook, out is the log. agentOut is what the agent reads, and alertOut is
+	// set to it if the hook command asks for the line at the end of a turn there.
+	agentOut io.Writer
+	alertOut io.Writer
 }
 
 // Main runs the command line and returns the exit code.
@@ -252,7 +255,8 @@ sandbox environment before running init.
 func (r *runner) saveCmd() *cobra.Command {
 	var req app.Request
 	var state []string
-	var hook, async, drain bool
+	var hook, async, drain, alert bool
+	var from string
 	c := &cobra.Command{
 		Use: "save", Short: "Save a step", Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -270,6 +274,12 @@ func (r *runner) saveCmd() *cobra.Command {
 				return fmt.Errorf("invalid --trigger %q: want tool, stop or manual", req.Trigger)
 			}
 			if hook {
+				if from != "" {
+					r.app.HookAgent = from
+				}
+				if alert {
+					r.alertOut = r.agentOut
+				}
 				return r.hook(c.Context(), ws, req, async)
 			}
 			if err := r.app.CheckReady(ws); err != nil {
@@ -309,6 +319,12 @@ func (r *runner) saveCmd() *cobra.Command {
 	c.Flags().StringVar(&req.Trigger, "trigger", "manual", "tool, stop or manual")
 	c.Flags().StringVar(&req.ToolName, "tool", "", "name of the tool that ran")
 	c.Flags().BoolVar(&hook, "hook", false, "read the agent's hook payload on stdin; never fails, logs to ~/.tupley/logs")
+	// A hook command that no shell reads cannot set variables or open descriptors,
+	// so it says the same with flags. Windows hooks are written this way.
+	c.Flags().StringVar(&from, "from", "", "with --hook: the agent that calls, as TUPLEY_HOOK_AGENT does")
+	c.Flags().BoolVar(&alert, "alert", false, "with --hook: at the end of a turn, print the line for the agent on stdout")
+	_ = c.Flags().MarkHidden("from")
+	_ = c.Flags().MarkHidden("alert")
 	c.Flags().BoolVar(&async, "async", false, "return at once and save in the background")
 	c.Flags().BoolVar(&req.IncludeSecrets, "include-secrets", false, "also save files with secrets, such as .env and *.pem, in this step, and those of the agent state (the README has the list)")
 	c.Flags().StringArrayVar(&state, "state-path", nil, "also save this file or directory, as name=/absolute/path (repeatable)")
@@ -330,6 +346,7 @@ func (r *runner) hookMain(ctx context.Context, args []string) {
 		defer f.Close()
 		logw = f
 	}
+	r.agentOut = r.out
 	r.out, r.err = &stamped{logw}, &stamped{logw}
 	defer func() {
 		if p := recover(); p != nil {
@@ -388,11 +405,14 @@ func (r *runner) hook(ctx context.Context, ws string, req app.Request, async boo
 // alert tells the user through the agent which files are gone, if the workspace asks
 // for that. It has its own descriptor, because agents read all of stdout as JSON.
 func (r *runner) alert(ctx context.Context, ws string, req app.Request) error {
-	fd, err := strconv.Atoi(os.Getenv("TUPLEY_ALERT_FD"))
-	if err != nil || fd < 3 {
+	to := alertDescriptor()
+	if to == nil && r.alertOut != nil {
+		to = nopCloser{r.alertOut}
+	}
+	if to == nil {
 		return nil
 	}
-	syscall.CloseOnExec(fd) // git must not keep it open
+	defer to.Close()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	line, err := r.app.TurnAlert(ctx, ws, req)
@@ -403,12 +423,14 @@ func (r *runner) alert(ctx context.Context, ws string, req app.Request) error {
 		return nil
 	}
 	fmt.Fprintln(r.out, line)
-	f := os.NewFile(uintptr(fd), "alert")
-	defer f.Close()
-	enc := json.NewEncoder(f)
+	enc := json.NewEncoder(to)
 	enc.SetEscapeHTML(false)
 	return enc.Encode(map[string]string{"systemMessage": line})
 }
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
 
 func (r *runner) drain(ctx context.Context, ws string) error {
 	steps, err := r.app.Drain(ctx, ws)
@@ -432,7 +454,7 @@ func (r *runner) spawnDrain(ws string) error {
 	cmd := exec.Command(bin, "save", "--drain", "--workspace", ws)
 	cmd.Dir = ws
 	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

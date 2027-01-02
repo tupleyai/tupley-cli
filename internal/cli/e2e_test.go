@@ -10,13 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/tupleyai/tupley-cli/internal/flock"
 	"github.com/tupleyai/tupley-cli/internal/meta"
 	"github.com/tupleyai/tupley-cli/internal/s3test"
 )
@@ -30,6 +31,10 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	binary = filepath.Join(dir, "tupley")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+		systemPath = os.Getenv("PATH") // the runner has no coding agent installed
+	}
 	if out, err := exec.Command("go", "build", "-o", binary, "../../cmd/tupley").CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "build: %v\n%s", err, out)
 		os.Exit(1)
@@ -41,7 +46,10 @@ func TestMain(m *testing.M) {
 
 // systemPath has git and ps, but not the coding agents that may be installed on
 // the machine that runs the tests.
-const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+var systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+// homeEnv makes dir the home directory of a process.
+func homeEnv(dir string) []string { return []string{"HOME=" + dir, "USERPROFILE=" + dir} }
 
 // machine is a computer with its own home directory.
 type machine struct {
@@ -74,11 +82,11 @@ func (m *machine) exec(dir, stdin string, args ...string) result {
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "TUPLEY_") && !strings.HasPrefix(kv, "HOME=") {
+		if k := strings.ToUpper(kv); !strings.HasPrefix(k, "TUPLEY_") && !strings.HasPrefix(k, "HOME=") && !strings.HasPrefix(k, "USERPROFILE=") && !strings.HasPrefix(k, "PATH=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(append(cmd.Env, "HOME="+m.home, "PATH="+systemPath), m.env...)
+	cmd.Env = append(append(append(cmd.Env, homeEnv(m.home)...), "PATH="+systemPath), m.env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
@@ -663,7 +671,7 @@ func TestInstall(t *testing.T) {
 	for _, tool := range []string{"pnpm", "pip"} {
 		write(t, filepath.Join(bin, tool), "#!/bin/sh\necho \"$(basename $0) $*\" >> installed\n", 0o755)
 	}
-	m.env = append(m.env, "PATH="+bin+":"+systemPath)
+	m.env = append(m.env, "PATH="+bin+string(os.PathListSeparator)+systemPath)
 	dir := tempDir(t)
 	m.ok(dir, "restore", id, "--dir", store, "--install")
 	b, _ := os.ReadFile(filepath.Join(dir, "installed"))
@@ -683,7 +691,7 @@ func TestHookCoalescing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := flock.Lock(f); err != nil {
 		t.Fatal(err)
 	}
 	hook := func(payload string) {

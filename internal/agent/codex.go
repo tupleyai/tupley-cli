@@ -193,14 +193,14 @@ func codexHooks(workspace string) string { return filepath.Join(workspace, ".cod
 // InstallHooks writes the project hook file. Codex runs it only after the user
 // has trusted both the project and the hook; see CodexTrustNotice.
 func (codex) InstallHooks(workspace, home, tupleyBin string) error {
-	cmd, err := hookCommand("codex", tupleyBin)
+	spec, err := newHookSpec("codex", tupleyBin)
 	if err != nil {
 		return err
 	}
 	return editHookFile(codexHooks(workspace), []hookEvent{
 		{"PreToolUse", "", beforeTimeout}, {"PostToolUse", "", hookTimeout}, // its matchers cannot say "all but these"
 		{"UserPromptSubmit", "", beforeTimeout}, {"Stop", "", hookTimeout},
-	}, cmd)
+	}, spec)
 }
 
 // CodexTrustNotice must be shown after InstallHooks, and again after a restore
@@ -218,7 +218,7 @@ func CodexTrustNotice(workspace string) string {
 }
 
 func (codex) UninstallHooks(workspace, home string) error {
-	return editHookFile(codexHooks(workspace), nil, "")
+	return editHookFile(codexHooks(workspace), nil, nil)
 }
 
 func (codex) ParseHook(stdin []byte) (HookEvent, error) {
