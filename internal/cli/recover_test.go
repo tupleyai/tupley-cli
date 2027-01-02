@@ -111,7 +111,9 @@ func TestRecover(t *testing.T) {
 	os.Chmod(p.path("conf/deep/app.toml"), 0o640)
 	os.Chmod(p.path("conf/deep"), 0o750)
 	fileMode, deepMode, confMode := os.FileMode(0o640), os.FileMode(0o750), os.FileMode(0o755)
-	if runtime.GOOS == "windows" { // knows only read-only or not
+	saved := fileMode
+	if runtime.GOOS == "windows" { // knows only read-only or not, and the step has the usual mode
+		saved = 0o644
 		fileMode, deepMode, confMode = 0o666, 0o777, 0o777
 	}
 	p.init()
@@ -123,7 +125,7 @@ func TestRecover(t *testing.T) {
 
 	// The preview writes nothing at all.
 	out := p.m.ok(p.ws, "recover", "conf/deep/app.toml", "--from", "1")
-	for _, want := range []string{"conf/deep/app.toml from step 1", fmt.Sprintf("mode %04o", fileMode), "does not exist now", "new directory conf/deep", "all other files, the git HEAD and index, the agent's conversation", "nothing was written", "tupley recover conf/deep/app.toml --from 1 --apply"} {
+	for _, want := range []string{"conf/deep/app.toml from step 1", fmt.Sprintf("mode %04o", saved), "does not exist now", "new directory conf/deep", "all other files, the git HEAD and index, the agent's conversation", "nothing was written", "tupley recover conf/deep/app.toml --from 1 --apply"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the preview does not say %q:\n%s", want, out)
 		}

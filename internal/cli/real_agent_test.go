@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,8 @@ import (
 // and what it then sends to the model.
 //
 //	TUPLEY_TEST_CLAUDE=$(which claude) TUPLEY_TEST_CODEX=$(which codex) go test -run RealAgent ./internal/cli
+//
+// OpenCode 2.x with TUPLEY_TEST_OPENCODE, by the full path of the program.
 
 // The script: one round per entry, one command per call. A "+" joins commands
 // that run in one round.
@@ -49,6 +52,10 @@ func commands(round int) []string {
 type model struct {
 	mu   sync.Mutex
 	last string // body of the latest request
+	// shell is the tool that runs a command, if it is not that of Claude Code, and
+	// tools the names that the agent offered last.
+	shell string
+	tools []string
 }
 
 func (m *model) round(body string, r *http.Request) (n int) {
@@ -100,15 +107,22 @@ func (m *model) claude(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Model string
-		Tools []any
+		Tools []struct{ Name string }
 	}
 	_ = json.Unmarshal(b, &req)
 	content := []obj{{"type": "text", "text": "All done."}}
+	shell := cmp.Or(m.shell, "Bash")
 	if len(req.Tools) > 0 {
+		m.mu.Lock()
+		m.tools = nil
+		for _, t := range req.Tools {
+			m.tools = append(m.tools, t.Name)
+		}
+		m.mu.Unlock()
 		if n := m.round(string(b), r); commands(n) != nil {
 			content = []obj{{"type": "text", "text": "Next."}}
 			for i, c := range commands(n) {
-				content = append(content, obj{"type": "tool_use", "id": fmt.Sprintf("toolu_%d_%d", n, i), "name": "Bash", "input": obj{"command": c, "description": "x"}})
+				content = append(content, obj{"type": "tool_use", "id": fmt.Sprintf("toolu_%d_%d", n, i), "name": shell, "input": obj{"command": c, "description": "x"}})
 			}
 		}
 	}
@@ -160,6 +174,7 @@ func tomlKey(p string) string {
 }
 
 func TestRealAgent(t *testing.T) {
+	t.Run("opencode", realOpenCode)
 	for _, agent := range []string{"claude-code", "codex"} {
 		t.Run(agent, func(t *testing.T) {
 			env := map[string]string{"claude-code": "TUPLEY_TEST_CLAUDE", "codex": "TUPLEY_TEST_CODEX"}[agent]
@@ -302,5 +317,85 @@ func TestRealAgent(t *testing.T) {
 				t.Errorf("%d alerts while off, %d for the turn that deleted a file, %d for the next one", off, on, next)
 			}
 		})
+	}
+}
+
+// realOpenCode is shorter than the others, because undo and rewind leave the conversation
+// of OpenCode alone. It works, loses its machine and resumes on another one.
+func realOpenCode(t *testing.T) {
+	program := os.Getenv("TUPLEY_TEST_OPENCODE")
+	if program == "" {
+		t.Skip("set TUPLEY_TEST_OPENCODE to the program")
+	}
+	mod := &model{shell: "shell"}
+	srv := httptest.NewServer(http.HandlerFunc(mod.claude))
+	defer srv.Close()
+	store := filepath.Join(tempDir(t), "store")
+	computer := func() *machine {
+		m := newMachine(t)
+		config := filepath.Join(m.home, ".config")
+		m.env = []string{"XDG_CONFIG_HOME=" + config, "XDG_DATA_HOME=" + filepath.Join(m.home, "data"), "XDG_STATE_HOME=" + filepath.Join(m.home, "state"),
+			"XDG_CACHE_HOME=" + filepath.Join(m.home, "cache"), "TUPLEY_OPENCODE_BIN=" + program, "TUPLEY_PASSPHRASE=not-a-secret-only-a-test", "FAKEKEY=dummy",
+			"HTTP_PROXY=", "HTTPS_PROXY=", "ALL_PROXY=", "http_proxy=", "https_proxy=", "all_proxy="}
+		settings, _ := json.Marshal(obj{"update": "disable",
+			"permissions": []any{obj{"action": "*", "resource": "*", "effect": "allow"}},
+			"providers": obj{"fake": obj{"name": "Fake", "env": []string{"FAKEKEY"}, "package": "@opencode/ai/providers/anthropic-compatible",
+				"settings": obj{"baseURL": srv.URL + "/v1", "apiKey": "dummy"}, "models": obj{"scripted": obj{"name": "Scripted"}}}}})
+		write(t, filepath.Join(config, "opencode/opencode.json"), string(settings), 0o600)
+		// Without this, the export in the plugin starts a service that outlives the test.
+		write(t, filepath.Join(config, "opencode/service.json"), `{"disabled":true}`, 0o600)
+		return m
+	}
+	opencode := func(m *machine, ws string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(program, args...)
+		cmd.Dir = ws
+		for _, kv := range os.Environ() {
+			if n, _, _ := strings.Cut(strings.ToUpper(kv), "="); !strings.HasPrefix(n, "TUPLEY_") && !strings.HasPrefix(n, "OPENCODE") && !strings.HasPrefix(n, "XDG_") && n != "HOME" && n != "USERPROFILE" {
+				cmd.Env = append(cmd.Env, kv)
+			}
+		}
+		cmd.Env = append(append(cmd.Env, homeEnv(m.home)...), m.env...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", program, args, err, out)
+		}
+		return string(out)
+	}
+	run := []string{"run", "--standalone", "--auto", "--model", "fake/scripted"}
+
+	m, ws := computer(), tempDir(t)
+	session := m.init(ws, "--agent", "opencode", "--dir", store)
+	out := opencode(m, ws, append(run, "Do the work.")...)
+	log, _ := os.ReadFile(filepath.Join(m.home, ".tupley/logs/hook.log"))
+	var id string
+	tools := 0
+	steps := rewindSteps(t, m, ws)
+	for _, s := range steps {
+		t.Logf("step %d %s %s %v", s.Step, s.Trigger, s.ToolName, s.ChangedFiles)
+		if s.Trigger == "tool" {
+			tools++
+			id = s.AgentSessionID
+		}
+	}
+	// Two calls of one round make one step.
+	if tools != len(script) || steps[len(steps)-1].Trigger != "stop" {
+		t.Fatalf("%d tool steps, want %d and one at the end; the tools are %q\n%s\n%s", tools, len(script), mod.tools, out, log)
+	}
+	done := files(t, ws)
+	m.ok(ws, "undo", "--yes")
+	if got := read(t, filepath.Join(ws, "one")); !strings.Contains(got, "2") {
+		t.Errorf("after undo, one is %q", got)
+	}
+	m.ok(ws, "rewind", fmt.Sprint(steps[len(steps)-1].Step), "--yes")
+	sameTree(t, "back to the end", files(t, ws), done)
+
+	m, ws = computer(), tempDir(t)
+	m.ok(ws, "restore", session, "--dir", store)
+	sameTree(t, "on another machine", files(t, ws), done)
+	opencode(m, ws, "session", "import", filepath.Join(ws, ".tupley/opencode", id+".json"), "--directory", ws)
+	opencode(m, ws, append(run, "--session", id, "NO-TOOLS: what did you do?")...)
+	if got, want := mod.saw(), []string{"OUT-1", "OUT-2", "OUT-3", "OUT-4", "OUT-5"}; !slices.Equal(got, want) {
+		t.Errorf("resumed on another machine, the model was sent %v, want %v", got, want)
 	}
 }

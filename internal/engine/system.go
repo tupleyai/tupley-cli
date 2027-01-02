@@ -191,37 +191,29 @@ func (d holdableDir) Child(ctx context.Context, name string) (fs.Entry, error) {
 }
 
 func (d holdableDir) Iterate(ctx context.Context) (fs.DirectoryIterator, error) {
-	it, err := d.Directory.Iterate(ctx)
+	all, err := fs.GetAllEntries(ctx, d.Directory)
 	if err != nil {
 		return nil, err
 	}
-	return &holdableIter{it, d, map[string]string{}}, nil
-}
-
-type holdableIter struct {
-	fs.DirectoryIterator
-	d    holdableDir
-	seen map[string]string // lower case -> name
-}
-
-func (i *holdableIter) Next(ctx context.Context) (fs.Entry, error) {
-	for {
-		e, err := i.DirectoryIterator.Next(ctx)
-		if e == nil || err != nil {
-			return nil, err
-		}
-		why, low := i.d.bad(e.Name()), strings.ToLower(e.Name())
-		if other, ok := i.seen[low]; ok && why == "" {
+	// In a fixed order, so that of two names that differ in case the same one stays.
+	slices.SortFunc(all, func(a, b fs.Entry) int { return strings.Compare(a.Name(), b.Name()) })
+	var out []fs.Entry
+	seen := map[string]string{} // lower case -> name
+	for _, e := range all {
+		why, low := d.bad(e.Name()), strings.ToLower(e.Name())
+		if other, ok := seen[low]; ok && why == "" {
 			why = "Windows takes the name for the same as " + other
 		}
 		if why == "" {
-			i.seen[low] = e.Name()
-			return i.d.wrap(e), nil
+			seen[low] = e.Name()
+			out = append(out, d.wrap(e))
+			continue
 		}
-		rel := path.Join(i.d.rel, e.Name())
+		rel := path.Join(d.rel, e.Name())
 		if e.IsDir() {
 			rel += "/"
 		}
-		i.d.skip.add(rel, why)
+		d.skip.add(rel, why)
 	}
+	return fs.StaticIterator(out, nil), nil
 }
