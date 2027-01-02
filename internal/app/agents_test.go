@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/tupleyai/tupley-cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/engine"
 )
 
 // fakeAgent keeps its sessions in <home>/.fake/<workspace base name>.
@@ -92,7 +94,7 @@ func TestAgentSeam(t *testing.T) {
 	put(t, filepath.Join(a.Home, ".fake/one/s.jsonl"), "talk")
 	put(t, filepath.Join(a.Home, ".fake/one/auth.json"), "credential")
 
-	in, err := a.Init(ctx, InitOptions{Workspace: ws, Root: config.Root{Root: "file://" + store}, TupleyBin: "/bin/tupley"})
+	in, err := a.Init(ctx, InitOptions{Workspace: ws, Root: config.Root{Root: engine.FileURL(store)}, TupleyBin: "/bin/tupley"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +125,7 @@ func TestAgentSeam(t *testing.T) {
 	b := newApp()
 	ws2 := filepath.Join(t.TempDir(), "two")
 	put(t, filepath.Join(b.Home, ".fake/two/other.jsonl"), "other talk")
-	r, err := b.Restore(ctx, RestoreOptions{Session: in.Session, Workspace: ws2, Root: config.Root{Root: "file://" + store}, TupleyBin: "/usr/bin/tupley"})
+	r, err := b.Restore(ctx, RestoreOptions{Session: in.Session, Workspace: ws2, Root: config.Root{Root: engine.FileURL(store)}, TupleyBin: "/usr/bin/tupley"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,18 +150,22 @@ func TestAgentSeam(t *testing.T) {
 	// --no-hooks
 	ws3 := t.TempDir()
 	n := len(installed)
-	in, err = a.Init(ctx, InitOptions{Workspace: ws3, Root: config.Root{Root: "file://" + store}, Agent: "fake", NoHooks: true})
+	in, err = a.Init(ctx, InitOptions{Workspace: ws3, Root: config.Root{Root: engine.FileURL(store)}, Agent: "fake", NoHooks: true})
 	if err != nil || in.Hooks || len(installed) != n {
 		t.Errorf("--no-hooks: %+v %v", in, err)
 	}
 }
 
 func TestParseStatePaths(t *testing.T) {
-	got, err := ParseStatePaths([]string{"a=/x/../y", "B.c-1=/z=1"})
-	if err != nil || !reflect.DeepEqual(got, map[string]string{"a": "/y", "B.c-1": "/z=1"}) {
+	root := "/"
+	if runtime.GOOS == "windows" {
+		root = `C:\`
+	}
+	got, err := ParseStatePaths([]string{"a=" + root + "x/../y", "B.c-1=" + root + "z=1"})
+	if err != nil || !reflect.DeepEqual(got, map[string]string{"a": root + "y", "B.c-1": root + "z=1"}) {
 		t.Errorf("%v %v", got, err)
 	}
-	for _, bad := range []string{"a", "a=rel", "../x=/y", "=/y", "a/b=/y"} {
+	for _, bad := range []string{"a", "a=rel", "../x=" + root + "y", "=" + root + "y", "a/b=" + root + "y"} {
 		if _, err := ParseStatePaths([]string{bad}); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -167,7 +173,11 @@ func TestParseStatePaths(t *testing.T) {
 }
 
 func TestShellQuote(t *testing.T) {
-	if got := ShellQuote([]string{"sh", "-c", `echo "$1" 'x'`, "", "a/b=c"}); got != `sh -c 'echo "$1" '\''x'\''' '' a/b=c` {
+	if got := shellQuote([]string{"sh", "-c", `echo "$1" 'x'`, "", "a/b=c"}, false); got != `sh -c 'echo "$1" '\''x'\''' '' a/b=c` {
+		t.Error(got)
+	}
+	// For Windows, the same wherever the test runs.
+	if got := shellQuote([]string{"tupley", `C:\it's here`, "", `$a 'x' b`, "a/b=c"}, true); got != `tupley "C:\it's here" "" '$a ''x'' b' a/b=c` {
 		t.Error(got)
 	}
 }

@@ -268,7 +268,10 @@ func StoreElsewhere() (disk, bucket string) {
 	if runtime.GOOS == "darwin" {
 		mount = "/Volumes/DISK"
 	}
-	const start = "rm -r .tupley && tupley init "
+	if runtime.GOOS == "windows" {
+		mount = "D:"
+	}
+	start := "rm -r .tupley" + ShellThen() + "tupley init "
 	return start + "--dir " + mount + "/tupley", start + "--bucket s3://BUCKET/tupley"
 }
 

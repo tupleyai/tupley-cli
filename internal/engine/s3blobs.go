@@ -20,6 +20,8 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/kopia/kopia/repo/blob"
 	"golang.org/x/sync/singleflight"
+
+	"github.com/tupleyai/tupley-cli/internal/retryfs"
 )
 
 // s3Blobs is Kopia's blob storage on S3. The objects are the same as those of
@@ -292,7 +294,7 @@ func (s *s3Blobs) keep(id blob.ID, r io.Reader, size int64) error {
 	if err := errors.Join(err, tmp.Close()); err != nil {
 		return fmt.Errorf("cache %s: %w", id, err)
 	}
-	if err := os.Rename(tmp.Name(), s.path(id)); err != nil {
+	if err := retryfs.Rename(tmp.Name(), s.path(id)); err != nil {
 		return err
 	}
 	if isData(id) {
@@ -446,7 +448,7 @@ func (s *s3Blobs) flush(ctx context.Context) error {
 	if err := errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(s.dir, catalogueFile))
+	return retryfs.Rename(tmp.Name(), filepath.Join(s.dir, catalogueFile))
 }
 
 // DeleteBlob implements blob.Storage. Tupley never runs Kopia's maintenance,

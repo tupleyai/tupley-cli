@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -84,7 +85,7 @@ func (k *talk) hook(call string) {
 
 func (k *talk) send(fields string) {
 	k.t.Helper()
-	payload := fmt.Sprintf(`{"session_id":"%s","transcript_path":"%s","cwd":"%s",%s}`, k.id, k.file, k.ws, fields)
+	payload := fmt.Sprintf(`{"session_id":"%s","transcript_path":"%s","cwd":"%s",%s}`, k.id, inJSON(k.t, k.file), inJSON(k.t, k.ws), fields)
 	n := *k.m
 	n.env = append(slices.Clone(k.m.env), "TUPLEY_HOOK_AGENT="+k.agent)
 	if r := n.exec(k.ws, payload, "save", "--hook"); r.code != 0 || r.out+r.err != "" {
@@ -172,7 +173,7 @@ func TestUndo(t *testing.T) {
 				}
 			}
 			key, err := os.Stat(filepath.Join(m.home, ".tupley/store.key"))
-			if err != nil || key.Mode().Perm() != 0o600 {
+			if err != nil || !private(key) {
 				t.Fatalf("key file: %v %v", key, err)
 			}
 			b, _ := os.ReadFile(filepath.Join(ws, ".tupley/config.json"))
@@ -387,7 +388,7 @@ func TestTwoAgents(t *testing.T) {
 	f := filepath.Join(ws, "f")
 	out := m.ok(ws, "init")
 	for _, h := range []string{".claude/settings.local.json", ".codex/hooks.json"} {
-		if !strings.Contains(out, h) {
+		if !strings.Contains(out, filepath.FromSlash(h)) {
 			t.Errorf("init did not install %s:\n%s", h, out)
 		}
 	}
@@ -435,6 +436,9 @@ func TestRewindProtects(t *testing.T) {
 		t.Errorf("the secret is %q", b)
 	}
 
+	if runtime.GOOS == "windows" {
+		return // no permission bits, so the next part cannot make a file unreadable
+	}
 	// If the state before cannot be saved, nothing changes.
 	write(t, p("notes2"), "x", 0o644)
 	m.save(ws)
@@ -485,6 +489,9 @@ func TestRewindGit(t *testing.T) {
 }
 
 func TestRewindWhileAgentRuns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("running agents are not looked for on Windows, which has no ps and lsof")
+	}
 	m := newMachine(t, noAgentEnv...)
 	ws := tempDir(t)
 	k := newTalk(t, m, "claude-code", ws, agentID)

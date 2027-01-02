@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tupleyai/tupley-cli/internal/engine"
 	"github.com/tupleyai/tupley-cli/internal/flock"
 	"github.com/tupleyai/tupley-cli/internal/meta"
 	"github.com/tupleyai/tupley-cli/internal/s3test"
@@ -150,7 +151,8 @@ func write(t *testing.T, path, data string, mode fs.FileMode) {
 	}
 }
 
-// tree describes every entry below dir: type, mode, mtime and content.
+// tree describes every entry below dir, by its path with slashes: type, mode, mtime
+// and content.
 func tree(t *testing.T, dir string, skip ...string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -159,6 +161,7 @@ func tree(t *testing.T, dir string, skip ...string) map[string]string {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, p)
+		rel = filepath.ToSlash(rel)
 		if rel == "." {
 			return nil
 		}
@@ -181,7 +184,7 @@ func tree(t *testing.T, dir string, skip ...string) map[string]string {
 			if err != nil {
 				return err
 			}
-			desc = "link " + link // link modes differ between systems
+			desc = "link " + filepath.ToSlash(link) // link modes differ between systems
 		case st.Mode().IsRegular():
 			b, err := os.ReadFile(p)
 			if err != nil {
@@ -226,6 +229,15 @@ func random(seed int64, n int) string {
 // notSaved are the entries of makeWorkspace that a checkpoint must not hold.
 var notSaved = []string{".tupley", "node_modules", ".env", "deploy.pem", "pkg/node_modules", "pkg/.env.local", "pkg/.tupley"}
 
+// oddName has what is hard to quote. Windows allows neither a double quote nor a line
+// break in a name.
+var oddName = func() string {
+	if runtime.GOOS == "windows" {
+		return "odd names/ünï 'q $x .txt"
+	}
+	return "odd names/ünï 'q\" $x\n.txt"
+}()
+
 func makeWorkspace(t *testing.T, ws string) {
 	write(t, filepath.Join(ws, "README.md"), "hello\n", 0o644)
 	write(t, filepath.Join(ws, "src/deep/er/app.ts"), "export {}\n", 0o644)
@@ -234,7 +246,7 @@ func makeWorkspace(t *testing.T, ws string) {
 	write(t, filepath.Join(ws, "secretly-private.txt"), "p", 0o600)
 	write(t, filepath.Join(ws, ".git-like/objects/ro"), "read only", 0o444)
 	write(t, filepath.Join(ws, "empty-file"), "", 0o644)
-	write(t, filepath.Join(ws, "odd names/ünï 'q\" $x\n.txt"), "odd", 0o644)
+	write(t, filepath.Join(ws, oddName), "odd", 0o644)
 	write(t, filepath.Join(ws, "big.bin"), random(1, 30<<20), 0o644)
 	write(t, filepath.Join(ws, "package-lock.json"), "{}", 0o644)
 	for _, d := range []string{"empty/nested", "private"} {
@@ -364,8 +376,12 @@ func TestEndToEnd(t *testing.T) {
 		write(t, filepath.Join(state, "s1.jsonl"), "turn 1\nturn 2\n", 0o600)
 		tree2, state2 := tree(t, ws, notSaved...), tree(t, state)
 		s2 := a.save(ws, "--trigger", "tool", "--tool", "Bash")
-		if s2.Summary.Added != 1 || s2.Summary.Modified != 2 || s2.Summary.Deleted != 1 ||
-			strings.Join(s2.ChangedFiles, " ") != "README.md run.sh src/new.ts src/old.ts" || s2.ToolName != "Bash" {
+		modified, changed := 2, "README.md run.sh src/new.ts src/old.ts"
+		if runtime.GOOS == "windows" { // has no executable bit to take away
+			modified, changed = 1, "README.md src/new.ts src/old.ts"
+		}
+		if s2.Summary.Added != 1 || s2.Summary.Modified != modified || s2.Summary.Deleted != 1 ||
+			strings.Join(s2.ChangedFiles, " ") != changed || s2.ToolName != "Bash" {
 			t.Errorf("step 2: %+v", s2)
 		}
 		if s2.Summary.BytesUploaded > 1<<20 {
@@ -409,6 +425,9 @@ func TestEndToEnd(t *testing.T) {
 				t.Errorf("%s does not mention npm ci:\n%s", what, out)
 			}
 			sameTree(t, what, tree(t, dir, ".tupley"), wantTree)
+			if in, err := os.ReadDir(filepath.Join(dir, "dirlink")); err != nil || len(in) == 0 {
+				t.Errorf("%s: the link to a directory does not work: %v", what, err)
+			}
 			sameTree(t, what+" state", tree(t, st), wantState)
 			if h, _ := os.ReadFile(hist); string(h) != "h1\n" {
 				t.Errorf("%s history: %q", what, h)
@@ -483,11 +502,15 @@ func TestCrashBetweenSnapshotAndHead(t *testing.T) {
 
 	// The snapshot and steps/000002.json can be written, head.json cannot.
 	write(t, filepath.Join(ws, "a"), "2", 0o644)
-	if err := os.Chmod(metaDir, 0o500); err != nil {
+	locked, mode, denied := metaDir, os.FileMode(0o500), "permission denied"
+	if runtime.GOOS == "windows" { // where only a file can be read-only
+		locked, mode, denied = filepath.Join(metaDir, "head.json"), 0o400, "Access is denied"
+	}
+	if err := os.Chmod(locked, mode); err != nil {
 		t.Fatal(err)
 	}
-	m.fails("permission denied", ws, "save")
-	if err := os.Chmod(metaDir, 0o700); err != nil {
+	m.fails(denied, ws, "save")
+	if err := os.Chmod(locked, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(metaDir, "steps/000002.json")); err != nil {
@@ -543,7 +566,7 @@ func TestGeneratedPassphrase(t *testing.T) {
 	if len(cfg.Passphrase) < 50 || strings.Count(out, cfg.Passphrase) != 1 {
 		t.Fatal("init must store the passphrase and print it once")
 	}
-	if st, _ := os.Stat(cfgPath); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(cfgPath); !private(st) {
 		t.Errorf("config mode %v", st.Mode())
 	}
 	if b, _ := os.ReadFile(filepath.Join(ws, ".tupley/.gitignore")); strings.TrimSpace(string(b)) != "*" {
@@ -669,13 +692,17 @@ func TestInstall(t *testing.T) {
 	id := m.init(ws, "--dir", store)
 	m.save(ws)
 	for _, tool := range []string{"pnpm", "pip"} {
+		if runtime.GOOS == "windows" { // where npm and its like are .cmd files
+			write(t, filepath.Join(bin, tool+".cmd"), "@echo %~n0 %*>> installed\r\n", 0o755)
+			continue
+		}
 		write(t, filepath.Join(bin, tool), "#!/bin/sh\necho \"$(basename $0) $*\" >> installed\n", 0o755)
 	}
 	m.env = append(m.env, "PATH="+bin+string(os.PathListSeparator)+systemPath)
 	dir := tempDir(t)
 	m.ok(dir, "restore", id, "--dir", store, "--install")
 	b, _ := os.ReadFile(filepath.Join(dir, "installed"))
-	if string(b) != "pnpm install --frozen-lockfile\npip install -r requirements.txt\n" {
+	if strings.ReplaceAll(string(b), "\r\n", "\n") != "pnpm install --frozen-lockfile\npip install -r requirements.txt\n" {
 		t.Errorf("ran %q", b)
 	}
 }
@@ -779,6 +806,9 @@ func TestHookNeverFails(t *testing.T) {
 }
 
 func TestUnreadableFileFailsTheSave(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no permission bits on Windows, so the test cannot make a file unreadable")
+	}
 	if os.Getuid() == 0 {
 		t.Skip("root can read everything")
 	}
@@ -819,7 +849,7 @@ func TestInitGuards(t *testing.T) {
 // A sandbox configured only through the environment.
 func TestEnvironmentOnly(t *testing.T) {
 	id := meta.NewSessionID()
-	m := newMachine(t, pass, "TUPLEY_ROOT=file://"+tempDir(t), "TUPLEY_SESSION="+id)
+	m := newMachine(t, pass, "TUPLEY_ROOT="+engine.FileURL(tempDir(t)), "TUPLEY_SESSION="+id)
 	ws := tempDir(t)
 	write(t, filepath.Join(ws, "a"), "1", 0o644)
 	if s := m.save(ws); s.Step != 1 || s.SessionID != id {

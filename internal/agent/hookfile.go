@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/tupleyai/tupley-cli/internal/retryfs"
 )
 
 // Claude Code and Codex share the same hook file shape:
@@ -402,7 +404,7 @@ func writeAtomic(path string, data []byte) (err error) {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return retryfs.Rename(f.Name(), path)
 }
 
 // parseCommandHook reads the payload shape Claude Code and Codex share.

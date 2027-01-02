@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -99,7 +100,7 @@ func TestCopyNew(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(ws, "to")); string(b) != "content" {
 		t.Errorf("content %q", b)
 	}
-	if st, _ := os.Stat(filepath.Join(ws, "to")); st.Mode().Perm() != 0o640 {
+	if st, _ := os.Stat(filepath.Join(ws, "to")); runtime.GOOS != "windows" && st.Mode().Perm() != 0o640 { // no such bits there
 		t.Errorf("mode %v", st.Mode())
 	}
 	if err := copyNew(root, from, "to", 0o640); !errors.Is(err, ErrTargetExists) {

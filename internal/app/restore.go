@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -378,12 +379,28 @@ func (a *App) Fork(ctx context.Context, o ForkOptions) (ForkResult, error) {
 	return r, nil
 }
 
-// ShellQuote formats an argv so that it can be pasted into a shell.
-func ShellQuote(argv []string) string {
+// ShellThen stands between two commands of which the second needs the first. The
+// PowerShell that comes with Windows has no &&.
+func ShellThen() string {
+	if runtime.GOOS == "windows" {
+		return "; "
+	}
+	return " && "
+}
+
+// ShellQuote formats an argv so that it can be pasted into a shell, which is taken to
+// be PowerShell on Windows.
+func ShellQuote(argv []string) string { return shellQuote(argv, runtime.GOOS == "windows") }
+
+func shellQuote(argv []string, windows bool) string {
 	out := make([]string, len(argv))
 	for i, s := range argv {
 		if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@,+") == "" {
 			out[i] = s
+		} else if windows && !strings.ContainsAny(s, "\"$`%") {
+			out[i] = `"` + s + `"` // cmd.exe and Git Bash read this one too
+		} else if windows {
+			out[i] = "'" + strings.ReplaceAll(s, "'", "''") + "'"
 		} else {
 			out[i] = "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 		}

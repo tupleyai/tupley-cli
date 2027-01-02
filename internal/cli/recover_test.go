@@ -2,9 +2,11 @@ package cli_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -108,6 +110,10 @@ func TestRecover(t *testing.T) {
 	p := newPlace(t, map[string]string{"README.md": "hi", "app.txt": "one", "conf/deep/app.toml": secretValue})
 	os.Chmod(p.path("conf/deep/app.toml"), 0o640)
 	os.Chmod(p.path("conf/deep"), 0o750)
+	fileMode, deepMode, confMode := os.FileMode(0o640), os.FileMode(0o750), os.FileMode(0o755)
+	if runtime.GOOS == "windows" { // knows only read-only or not
+		fileMode, deepMode, confMode = 0o666, 0o777, 0o777
+	}
 	p.init()
 	p.k.call("toolu_a", func() { p.rm("conf"); p.write("app.txt", "two") })
 	p.git("add", "app.txt")
@@ -117,7 +123,7 @@ func TestRecover(t *testing.T) {
 
 	// The preview writes nothing at all.
 	out := p.m.ok(p.ws, "recover", "conf/deep/app.toml", "--from", "1")
-	for _, want := range []string{"conf/deep/app.toml from step 1", "mode 0640", "does not exist now", "new directory conf/deep", "all other files, the git HEAD and index, the agent's conversation", "nothing was written", "tupley recover conf/deep/app.toml --from 1 --apply"} {
+	for _, want := range []string{"conf/deep/app.toml from step 1", fmt.Sprintf("mode %04o", fileMode), "does not exist now", "new directory conf/deep", "all other files, the git HEAD and index, the agent's conversation", "nothing was written", "tupley recover conf/deep/app.toml --from 1 --apply"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the preview does not say %q:\n%s", want, out)
 		}
@@ -136,7 +142,7 @@ func TestRecover(t *testing.T) {
 	if got := read(t, p.path("conf/deep/app.toml")); got != secretValue {
 		t.Errorf("content: %q", got)
 	}
-	for name, want := range map[string]os.FileMode{"conf/deep/app.toml": 0o640, "conf/deep": 0o750, "conf": 0o755} {
+	for name, want := range map[string]os.FileMode{"conf/deep/app.toml": fileMode, "conf/deep": deepMode, "conf": confMode} {
 		if st, err := os.Stat(p.path(name)); err != nil || st.Mode().Perm() != want {
 			t.Errorf("%s: %v %v, want mode %o", name, st, err, want)
 		}
@@ -263,6 +269,7 @@ func TestRecoverRefuses(t *testing.T) {
 	os.Mkdir(p.path("locked"), 0o555)
 	t.Cleanup(func() { os.Chmod(p.path("locked"), 0o755) })
 	before := p.all()
+	absolute := filepath.Join(outside, "x") // with a drive on Windows
 
 	for _, c := range []struct {
 		want string
@@ -270,6 +277,8 @@ func TestRecoverRefuses(t *testing.T) {
 	}{
 		{"absolute path", []string{"/etc/hosts"}},
 		{"absolute path", []string{"gone.txt", "--to", "/tmp/x"}},
+		{"absolute path", []string{absolute}},
+		{"absolute path", []string{"gone.txt", "--to", absolute}},
 		{"\"..\"", []string{"../x"}},
 		{"\"..\"", []string{"dir/../gone.txt"}},
 		{"\"..\"", []string{"gone.txt", "--to", "../x"}},
@@ -293,6 +302,9 @@ func TestRecoverRefuses(t *testing.T) {
 		{"steps 1 to 1, not 9", []string{"gone.txt", "--from", "9"}},
 		{"number of a step", []string{"gone.txt", "--from", "0"}},
 	} {
+		if c.want == "permission denied" && runtime.GOOS == "windows" {
+			continue // a directory there cannot be locked with a mode
+		}
 		args := append([]string{"recover", "--apply"}, c.args...)
 		if !strings.Contains(strings.Join(args, " "), "--from") {
 			args = append(args, "--from", "1")

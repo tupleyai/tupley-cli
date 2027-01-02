@@ -131,7 +131,7 @@ func TestCloud(t *testing.T) {
 	if out := m.ok(ws, "login", "--token", testToken); strings.Contains(out, testToken) {
 		t.Error("login printed the token")
 	}
-	if st, _ := os.Stat(filepath.Join(m.home, ".tupley/config.json")); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(filepath.Join(m.home, ".tupley/config.json")); !private(st) {
 		t.Errorf("global config mode %v", st.Mode())
 	}
 
@@ -249,7 +249,7 @@ func TestCloudCredentialCache(t *testing.T) {
 	if len(files) != 1 {
 		t.Fatalf("cache files: %v", files)
 	}
-	if st, _ := os.Stat(files[0]); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(files[0]); !private(st) {
 		t.Errorf("mode %v", st.Mode())
 	}
 	good, _ := os.ReadFile(files[0])

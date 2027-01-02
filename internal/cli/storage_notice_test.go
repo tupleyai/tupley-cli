@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -19,19 +20,23 @@ func TestStoreLocationNotice(t *testing.T) {
 	if !strings.Contains(out, "If your home directory is deleted") || !strings.Contains(out, "--bucket s3://BUCKET/tupley") {
 		t.Fatalf("init:\n%s", out)
 	}
-	line := regexp.MustCompile(`rm -r \.tupley && tupley init --dir (\S+)`).FindStringSubmatch(out)
+	line := regexp.MustCompile(`rm -r \.tupley(?: &&|;) tupley init --dir (\S+)`).FindStringSubmatch(out)
 	if doc := p.m.ok(p.ws, "doctor"); line == nil || !strings.Contains(doc, "store location") || !strings.Contains(doc, line[0]) {
 		t.Fatalf("command %q, doctor:\n%s", line, doc)
 	}
 
 	disk := filepath.Join(tempDir(t), "tupley")
 	bin := tempDir(t)
-	if err := os.Symlink(binary, filepath.Join(bin, "tupley")); err != nil {
+	if err := os.Symlink(binary, filepath.Join(bin, filepath.Base(binary))); err != nil {
 		t.Fatal(err)
 	}
+	env := append(append(homeEnv(p.m.home), "PATH="+bin+string(os.PathListSeparator)+systemPath), p.m.env...)
 	cmd := exec.Command("sh", "-c", strings.Replace(line[0], line[1], disk, 1))
-	cmd.Dir = p.ws
-	cmd.Env = append([]string{"HOME=" + p.m.home, "PATH=" + bin + ":" + systemPath}, p.m.env...)
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("powershell", "-NoProfile", "-Command", strings.Replace(line[0], line[1], disk, 1))
+		env = append(os.Environ(), env...)
+	}
+	cmd.Dir, cmd.Env = p.ws, env
 	b, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(b), "Passphrase (shown once)") || strings.Contains(string(b), "home directory") {
 		t.Fatalf("%v\n%s", err, b)

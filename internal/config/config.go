@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/tupleyai/tupley-cli/internal/retryfs"
 )
 
 // DefaultAPI is the Tupley Cloud API.
@@ -79,7 +81,7 @@ func workspaceFile(ws string) string { return filepath.Join(Dir(ws), "config.jso
 func stateFile(ws string) string     { return filepath.Join(Dir(ws), "state.json") }
 
 func read(path string, v any) (bool, error) {
-	b, err := os.ReadFile(path)
+	b, err := retryfs.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
@@ -110,7 +112,7 @@ func write(path string, v any) error {
 	if err := errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return retryfs.Rename(tmp.Name(), path)
 }
 
 // LoadGlobal reads the global configuration.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -184,6 +185,9 @@ func TestHookBeforeNeverFails(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			if name == "an unreadable file" && runtime.GOOS == "windows" {
+				t.Skip("no permission bits on Windows, so the test cannot make a file unreadable")
+			}
 			p := newPlace(t, map[string]string{"README.md": "hi", "app.txt": "a"}).init()
 			p.write("app.txt", "by hand")
 			spoil(p)
@@ -193,6 +197,9 @@ func TestHookBeforeNeverFails(t *testing.T) {
 				t.Errorf("the file is %q", got)
 			}
 		})
+	}
+	if runtime.GOOS == "windows" {
+		return // no shell reads the hook there; TestWindowsHooks has its form
 	}
 	// Without the program itself the shell says so, but not with exit code 2.
 	p := newPlace(t, map[string]string{"README.md": "hi"}).init()

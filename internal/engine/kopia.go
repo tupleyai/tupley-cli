@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -346,7 +347,7 @@ func (k *Kopia) restoreEntry(ctx context.Context, root fs.Entry, name, target st
 		WriteFilesAtomically: true,
 		// User IDs mean nothing on another machine.
 		SkipOwners: true,
-	}}
+	}, root: root}
 	out.create = *out.FilesystemOutput
 	out.create.WriteFilesAtomically = false
 	if err := errors.Join(out.Init(ctx), out.create.Init(ctx)); err != nil {
@@ -385,6 +386,7 @@ func (k *Kopia) restoreEntry(ctx context.Context, root fs.Entry, name, target st
 type output struct {
 	*restore.FilesystemOutput
 	create restore.FilesystemOutput
+	root   fs.Entry // what is restored
 }
 
 // WriteFile implements restore.Output.
@@ -398,7 +400,40 @@ func (o *output) WriteFile(ctx context.Context, rel string, f fs.File, cb restor
 	case st.Mode() == f.Mode() && st.Size() == f.Size() && st.ModTime().Equal(f.ModTime()):
 		return nil // unchanged, by the rule Save uses as well
 	}
+	if err := makeReplaceable(filepath.Join(o.TargetPath, filepath.FromSlash(rel))); err != nil {
+		return err
+	}
 	return o.FilesystemOutput.WriteFile(ctx, rel, f, cb)
+}
+
+// CreateSymlink implements restore.Output. Windows has one kind of link for files and
+// one for directories, and Go chooses by what is there, so a directory comes first.
+func (o *output) CreateSymlink(ctx context.Context, rel string, e fs.Symlink) error {
+	if runtime.GOOS == "windows" {
+		to, err := e.Readlink(ctx)
+		if err != nil {
+			return err
+		}
+		if dir := path.Join(path.Dir(rel), filepath.ToSlash(to)); snapshotHasDir(ctx, o.root, dir) {
+			if err := os.MkdirAll(filepath.Join(o.TargetPath, filepath.FromSlash(dir)), 0o700); err != nil {
+				return err
+			}
+		}
+	}
+	return o.FilesystemOutput.CreateSymlink(ctx, rel, e)
+}
+
+// makeReplaceable prepares a file for a rename over it, which Windows refuses if the
+// file is read-only, as git objects are.
+func makeReplaceable(name string) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	st, err := os.Lstat(name)
+	if err != nil || !st.Mode().IsRegular() || st.Mode()&0o200 != 0 {
+		return nil // whatever is wrong, the rename says so
+	}
+	return os.Chmod(name, 0o600)
 }
 
 func localFiles(ctx context.Context, dir string, ignoreRules []string) (map[string]bool, error) {

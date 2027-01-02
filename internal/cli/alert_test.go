@@ -3,6 +3,7 @@ package cli_test
 import (
 	"encoding/json"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -93,7 +94,11 @@ func TestAlert(t *testing.T) {
 	p := newPlace(t, map[string]string{"README.md": "hi", "tracked.txt": "t", ".gitignore": ".env\n/dist/\nnotes/\n"})
 	p.git("add", ".")
 	p.git("commit", "-q", "-m", "all")
-	for f, s := range map[string]string{".env": "K=" + secretValue, "notes/plan.md": "plan", "notes/b.md": "b", "notes/c.md": "c", "notes/odd\nname": "o", "dist/app.js": "js", "run.log": "log", "node_modules/x/i.js": "dep"} {
+	odd, oddShown := "notes/odd\nname", `"notes/odd\nname"`
+	if runtime.GOOS == "windows" { // where a name cannot have a line break
+		odd, oddShown = "notes/odd name", "notes/odd name"
+	}
+	for f, s := range map[string]string{".env": "K=" + secretValue, "notes/plan.md": "plan", "notes/b.md": "b", "notes/c.md": "c", odd: "o", "dist/app.js": "js", "run.log": "log", "node_modules/x/i.js": "dep"} {
 		p.write(f, s)
 	}
 	p.init()
@@ -160,8 +165,8 @@ func TestAlert(t *testing.T) {
 	p.rm("notes/d.md")
 	none("before the prompt", turn("g", func() {}))
 
-	got = turn("h", func() { p.rm(".env"); p.rm("notes/plan.md"); p.rm("notes/odd\nname") })
-	if !strings.Contains(got, `3 files that are not in Git disappeared during this turn: .env, "notes/odd\nname", notes/plan.md.`) {
+	got = turn("h", func() { p.rm(".env"); p.rm("notes/plan.md"); p.rm(odd) })
+	if !strings.Contains(got, `3 files that are not in Git disappeared during this turn: .env, `+oddShown+`, notes/plan.md.`) {
 		t.Errorf("three files: %q", got)
 	}
 	none("once only", p.stopAsInstalled())

@@ -15,6 +15,7 @@ import (
 
 	"github.com/tupleyai/tupley-cli/internal/config"
 	"github.com/tupleyai/tupley-cli/internal/flock"
+	"github.com/tupleyai/tupley-cli/internal/retryfs"
 )
 
 // Request asks for a save. Requests wait as files in <workspace>/.tupley/queue,
@@ -52,7 +53,7 @@ func Enqueue(ws string, r Request) error {
 	if err := os.WriteFile(name+".tmp", b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(name+".tmp", name+".json")
+	return retryfs.Rename(name+".tmp", name+".json")
 }
 
 // takeQueue removes and returns all waiting requests, oldest first.

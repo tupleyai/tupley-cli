@@ -87,7 +87,7 @@ func TestLocalStoreSavesSecrets(t *testing.T) {
 	if _, err := os.Lstat(p("new.key")); err == nil {
 		t.Error("new.key is still there")
 	}
-	if st, err := os.Stat(p(".env")); err != nil || st.Mode().Perm() != 0o600 {
+	if st, err := os.Stat(p(".env")); err != nil || !private(st) {
 		t.Errorf(".env mode: %v %v", st, err)
 	}
 	// And the undo can be undone: the state before it had the new secret.

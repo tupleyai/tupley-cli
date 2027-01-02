@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,6 +18,31 @@ const agentID = "00893aaf-19fa-41d2-8238-13269b9b3ca0"
 
 func claudeProject(ws string) string {
 	return regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(ws, "-")
+}
+
+// inJSON is a string as it stands between the quotes in JSON.
+func inJSON(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b[1 : len(b)-1])
+}
+
+// hookLines counts the hooks of Tupley in the settings of Claude Code. On Windows the
+// flags are in a list of their own.
+func hookLines(settings string) int {
+	if runtime.GOOS == "windows" {
+		return strings.Count(settings, `"--from"`)
+	}
+	return strings.Count(settings, "save --hook")
+}
+
+// private reports whether only the owner can read a file. Windows has no such bits:
+// there the directory of the user decides, and the mode says nothing.
+func private(st os.FileInfo) bool {
+	return runtime.GOOS == "windows" || st.Mode().Perm() == 0o600
 }
 
 type agentCase struct {
@@ -134,8 +160,8 @@ func (c agentCase) read(t *testing.T, home, ws string) []string {
 	return out
 }
 
-func (c agentCase) payload(p, home, ws, cwd string) string {
-	return strings.NewReplacer("%C", cwd, "%T", filepath.Join(home, c.state(ws)[0])).Replace(p)
+func (c agentCase) payload(t *testing.T, p, home, ws, cwd string) string {
+	return strings.NewReplacer("%C", inJSON(t, cwd), "%T", inJSON(t, filepath.Join(home, c.state(ws)[0]))).Replace(p)
 }
 
 // For every agent: init, hook saves, total loss, restore on another machine under
@@ -178,11 +204,11 @@ func TestAgents(t *testing.T) {
 					t.Fatalf("hook: %+v", r)
 				}
 			}
-			hook(m, filepath.Join(ws, "sub"), c.payload(c.tool, m.home, ws, filepath.Join(ws, "sub")))
+			hook(m, filepath.Join(ws, "sub"), c.payload(t, c.tool, m.home, ws, filepath.Join(ws, "sub")))
 			state1 := c.read(t, m.home, ws)
 			write(t, filepath.Join(ws, "a.txt"), "2", 0o644)
 			c.session(t, m.home, ws, 2)
-			hook(m, ws, c.payload(c.stop, m.home, ws, ws))
+			hook(m, ws, c.payload(t, c.stop, m.home, ws, ws))
 			state2 := c.read(t, m.home, ws)
 			var log []meta.Step
 			m.json(&log, ws, "log")
@@ -254,13 +280,13 @@ func TestAgents(t *testing.T) {
 			}
 
 			// Hooks can be managed on their own.
-			if out := n.ok(dir, "hooks", "uninstall", "--agent", c.name); !strings.Contains(out, c.hookFile) {
+			if out := n.ok(dir, "hooks", "uninstall", "--agent", c.name); !strings.Contains(out, filepath.FromSlash(c.hookFile)) {
 				t.Errorf("uninstall says %q", out)
 			}
 			if b, _ := os.ReadFile(filepath.Join(dir, c.hookFile)); strings.Contains(string(b), "tupley") {
 				t.Errorf("uninstall left %s", b)
 			}
-			if out := n.ok(dir, "hooks", "install", "--agent", c.name); !strings.Contains(out, c.hookFile) {
+			if out := n.ok(dir, "hooks", "install", "--agent", c.name); !strings.Contains(out, filepath.FromSlash(c.hookFile)) {
 				t.Errorf("install says %q", out)
 			}
 		})
@@ -292,14 +318,14 @@ func TestInitAgentFlags(t *testing.T) {
 	m.ok(ws2, "init", "--dir", tempDir(t), "--no-hooks")
 	m.ok(ws2, "hooks", "install", "--agent", "claude-code")
 	b, _ := os.ReadFile(settings)
-	if !strings.Contains(string(b), "Bash(ls)") || strings.Count(string(b), "save --hook") != 5 {
+	if !strings.Contains(string(b), "Bash(ls)") || hookLines(string(b)) != 5 {
 		t.Errorf("settings: %s", b)
 	}
 	// Those of v0.2, which had none before a call, become complete with hooks install.
 	write(t, settings, `{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"TUPLEY_HOOK_AGENT=claude-code '/old/tupley' save --hook >/dev/null || exit 1","timeout":120,"statusMessage":"Saving Tupley checkpoint"}]}]}}`, 0o644)
 	m.ok(ws2, "hooks", "install", "--agent", "claude-code")
 	b, _ = os.ReadFile(settings)
-	if s := string(b); strings.Contains(s, "/old/") || strings.Count(s, "save --hook") != 5 || !strings.Contains(s, "PreToolUse") {
+	if s := string(b); strings.Contains(s, "/old/") || hookLines(s) != 5 || !strings.Contains(s, "PreToolUse") {
 		t.Errorf("settings after an update: %s", b)
 	}
 }
@@ -311,7 +337,7 @@ func TestHookOutsideWorkspace(t *testing.T) {
 	ws, elsewhere := tempDir(t), tempDir(t)
 	m.init(ws, "--dir", tempDir(t), "--agent", "claude-code", "--no-hooks")
 	m.env = append(m.env, "CLAUDE_PROJECT_DIR="+ws)
-	m.exec(elsewhere, `{"session_id":"abc","cwd":"`+elsewhere+`","hook_event_name":"PostToolUse","tool_name":"Bash"}`, "save", "--hook")
+	m.exec(elsewhere, `{"session_id":"abc","cwd":"`+inJSON(t, elsewhere)+`","hook_event_name":"PostToolUse","tool_name":"Bash"}`, "save", "--hook")
 	if s := m.save(ws); s.Step != 2 {
 		t.Errorf("the hook did not save: next step is %d", s.Step)
 	}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -210,11 +211,20 @@ func (codex) InstallHooks(workspace, home, tupleyBin string) error {
 // be written inline: Codex accepts -c 'projects."/path".trust_level=...' too, but
 // silently ignores it.
 func CodexTrustNotice(workspace string) string {
-	trust := fmt.Sprintf(`projects={%s={trust_level="trusted"}}`, encode(realPath(workspace)))
 	return "Codex skips new hooks until you trust them. Start codex in this workspace, " +
 		"trust the project, then open /hooks and trust the Tupley hooks. " +
 		"For unattended runs where you control the hook files, pass these flags to every codex command instead: " +
-		"--dangerously-bypass-hook-trust -c " + shellQuote(trust)
+		"--dangerously-bypass-hook-trust -c " + codexTrust(realPath(workspace), runtime.GOOS == "windows")
+}
+
+// codexTrust is the table that trusts a directory, quoted for a shell.
+func codexTrust(dir string, windows bool) string {
+	// Windows PowerShell drops double quotes inside of an argument. TOML takes single
+	// quotes too, and then PowerShell, cmd.exe and Git Bash all read the line alike.
+	if windows && !strings.ContainsAny(dir, "'$`") {
+		return `"projects={'` + dir + `'={trust_level='trusted'}}"`
+	}
+	return shellQuote(fmt.Sprintf(`projects={%s={trust_level="trusted"}}`, encode(dir)))
 }
 
 func (codex) UninstallHooks(workspace, home string) error {

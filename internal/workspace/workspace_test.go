@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -29,8 +31,13 @@ func TestFind(t *testing.T) {
 	for from, want := range map[string]string{
 		"/repo/pkg/src": "/repo/pkg", "/repo": "/repo", "/repo/.git": "/repo", "/plain": "/plain",
 	} {
-		if got := Find(home+from, home); got != home+want {
+		if got := Find(filepath.Join(home, from), home); got != filepath.Join(home, want) {
 			t.Errorf("Find(%s) = %s", from, got)
+		}
+	}
+	if runtime.GOOS == "windows" { // the same directory in any case
+		if got := Find(filepath.Join(home, "plain"), strings.ToUpper(home)); got != filepath.Join(home, "plain") {
+			t.Errorf("the global config was taken for a workspace: %s", got)
 		}
 	}
 }

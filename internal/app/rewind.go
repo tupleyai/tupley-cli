@@ -16,6 +16,7 @@ import (
 	"github.com/tupleyai/tupley-cli/internal/convo"
 	"github.com/tupleyai/tupley-cli/internal/engine"
 	"github.com/tupleyai/tupley-cli/internal/meta"
+	"github.com/tupleyai/tupley-cli/internal/retryfs"
 	"github.com/tupleyai/tupley-cli/internal/workspace"
 )
 
@@ -487,7 +488,7 @@ func replaceFile(file string, data []byte) error {
 	if err := errors.Join(err, tmp.Chmod(mode), tmp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), file)
+	return retryfs.Rename(tmp.Name(), file)
 }
 
 // revertTasks puts back the task list of a conversation, if the step has one.

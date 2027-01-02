@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -305,13 +306,16 @@ func TestReviewStates(t *testing.T) {
 // Names can hold anything; the terminal must not act on them.
 func TestReviewOddNames(t *testing.T) {
 	t.Parallel()
-	odd := "a\x1b[2J b\n'c'.txt"
+	odd, shown := "a\x1b[2J b\n'c'.txt", `\x1b[2J`
+	if runtime.GOOS == "windows" { // where a name cannot have control codes
+		odd, shown = "a b 'c'.txt", "a b 'c'.txt"
+	}
 	p := newPlace(t, map[string]string{"README.md": "hi", odd: "x", "-rf": "y"}).init()
 	p.rm(odd)
 	p.rm("-rf")
 	p.save()
 	out := p.m.ok(p.ws, "review")
-	if strings.Contains(out, "\x1b") || !strings.Contains(out, `\x1b[2J`) {
+	if strings.Contains(out, "\x1b") || !strings.Contains(out, shown) {
 		t.Errorf("control codes: %q", out)
 	}
 	if !strings.Contains(out, "tupley recover ./-rf --from 1") {

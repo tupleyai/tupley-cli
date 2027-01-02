@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -88,7 +89,7 @@ func TestPartsAndTargets(t *testing.T) {
 	a, _ := os.ReadFile(out + "/x/sub/f")
 	b, _ := os.ReadFile(out + "/new/y")
 	st, _ := os.Stat(out + "/new/y")
-	if string(a) != "in dir" || string(b) != "alone" || st.Mode().Perm() != 0o640 {
+	if string(a) != "in dir" || string(b) != "alone" || runtime.GOOS != "windows" && st.Mode().Perm() != 0o640 { // no such bits there
 		t.Errorf("%q %q %v", a, b, st.Mode())
 	}
 }
@@ -101,8 +102,12 @@ func TestParseLocation(t *testing.T) {
 	if s := l.Join("sessions", "x").String(); s != "s3://b/p/q/sessions/x" {
 		t.Error(s)
 	}
-	f, err := ParseLocation(FileURL("/a b/c%"), "", "")
-	if err != nil || f.Dir != "/a b/c%" {
+	dir := "/a b/c%"
+	if runtime.GOOS == "windows" {
+		dir = `C:\a b\c%`
+	}
+	f, err := ParseLocation(FileURL(dir), "", "")
+	if err != nil || f.Dir != dir {
 		t.Errorf("%+v %v", f, err)
 	}
 	for _, bad := range []string{"", "x", "file://host/x", "file://rel", "s3://", "http://x/y"} {

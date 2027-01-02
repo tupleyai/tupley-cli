@@ -11,8 +11,7 @@ import (
 // On Windows a hook is written so that no POSIX shell has to read it. The form is
 // the same wherever the test runs.
 func TestWindowsHooks(t *testing.T) {
-	windowsHooks = true
-	t.Cleanup(func() { windowsHooks = false })
+	setWindowsHooks(t, true)
 	type handler struct {
 		Command        string   `json:"command"`
 		Args           []string `json:"args"`
@@ -96,7 +95,7 @@ func TestWindowsHooks(t *testing.T) {
 	t.Run("replaces a hook written for a POSIX shell", func(t *testing.T) {
 		ws, home := setup(t, "w")
 		windowsHooks = false
-		if err := (claudeCode{}).InstallHooks(ws, home, "/usr/local/bin/tupley"); err != nil {
+		if err := (claudeCode{}).InstallHooks(ws, home, abs("/usr/local/bin/tupley")); err != nil {
 			t.Fatal(err)
 		}
 		windowsHooks = true

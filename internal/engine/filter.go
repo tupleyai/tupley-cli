@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/kopia/kopia/fs"
@@ -57,7 +58,19 @@ func (d *filterDir) wrap(e fs.Entry) (fs.Entry, bool) {
 		d.secrets(rel)
 		return nil, false
 	}
+	if l, ok := e.(fs.Symlink); ok && runtime.GOOS == "windows" {
+		return slashLink{l}, true
+	}
 	return e, true
+}
+
+// slashLink is a symlink on Windows, which keeps its target with backslashes. A step
+// has the target with slashes, so that it also works when restored on another system.
+type slashLink struct{ fs.Symlink }
+
+func (l slashLink) Readlink(ctx context.Context) (string, error) {
+	to, err := l.Symlink.Readlink(ctx)
+	return filepath.ToSlash(to), err
 }
 
 func (d *filterDir) Child(ctx context.Context, name string) (fs.Entry, error) {

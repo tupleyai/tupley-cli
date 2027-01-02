@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -55,7 +56,9 @@ func TestUnchanged(t *testing.T) {
 		check("an ignored file", true, func() { put("node_modules/x.js", "yy") }, none)
 		check("content", false, func() { put(deep, "longer data") }, func() { put(deep, "data") })
 		check("time only", false, func() { os.Chtimes(file(deep), time.Now(), time.Now()) }, func() { put(deep, "data") })
-		check("mode", false, func() { os.Chmod(file(deep), 0o755) }, func() { os.Chmod(file(deep), 0o644) })
+		if runtime.GOOS != "windows" { // no executable bit there
+			check("mode", false, func() { os.Chmod(file(deep), 0o755) }, func() { os.Chmod(file(deep), 0o644) })
+		}
 		check("deleted", false, func() { os.Remove(file(deep)) }, func() { put(deep, "data") })
 		check("a directory deleted", false, func() { os.RemoveAll(file("d5")) }, func() { put("d5/e/f.txt", "data") })
 		check("new", false, func() { put("d9/e/new", "") }, func() { os.Remove(file("d9/e/new")) })

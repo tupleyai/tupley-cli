@@ -16,8 +16,11 @@ import (
 // runningAgents returns the coding agents that run in a workspace, as "claude
 // (process 123)". It is a precaution, not a guarantee: a desktop app that works on
 // several projects from one process is not seen, and neither is an agent on another
-// machine. If the process list cannot be read, the answer is "none".
+// machine. If the process list cannot be read, as on Windows, the answer is "none".
 func runningAgents(ctx context.Context, ws string) []string {
+	if runtime.GOOS == "windows" {
+		return nil // a ps that comes with Git for Windows does not see the agents
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	ws = realPath(ws)

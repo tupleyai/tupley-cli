@@ -461,7 +461,7 @@ func (r *revert) same(rel string, st os.FileInfo, e fs.Entry) (bool, error) {
 			return false, err
 		}
 		b, err := e.Readlink(r.ctx)
-		return a == b, err
+		return filepath.ToSlash(a) == filepath.ToSlash(b), err
 	case fs.File:
 		if st.Mode() != e.Mode() || st.Size() != e.Size() {
 			return false, nil
@@ -565,6 +565,9 @@ func (r *revert) apply(knownDirs map[string]bool) error {
 			case fs.Symlink:
 				errs[i] = out.CreateSymlink(r.ctx, w.rel, e)
 			case fs.File:
+				if errs[i] = makeReplaceable(r.full(w.rel)); errs[i] != nil {
+					return
+				}
 				errs[i] = out.WriteFile(r.ctx, w.rel, e, func(int64) {})
 			default:
 				errs[i] = fmt.Errorf("%s is neither a file nor a link", w.rel)

@@ -490,7 +490,7 @@ func (r *runner) restoreCmd() *cobra.Command {
 			}
 			resume := ""
 			if len(res.ResumeCommand) > 0 {
-				resume = "cd " + app.ShellQuote([]string{res.Workspace}) + " && " + app.ShellQuote(res.ResumeCommand)
+				resume = "cd " + app.ShellQuote([]string{res.Workspace}) + app.ShellThen() + app.ShellQuote(res.ResumeCommand)
 			}
 			w := r.out
 			if printResume {

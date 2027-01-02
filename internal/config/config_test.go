@@ -1,9 +1,15 @@
 package config
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestResolveRoot(t *testing.T) {
-	flag := Root{Root: "/flag"}
+	flag, flagURL := Root{Root: "/flag"}, "file:///flag"
+	if runtime.GOOS == "windows" {
+		flag, flagURL = Root{Root: `C:\flag`}, "file:///C:/flag"
+	}
 	ws := Workspace{Root: Root{Root: "s3://ws", Endpoint: "https://ws", Region: "r"}}
 	g := Global{Root: Root{Root: "s3://global"}}
 	for _, c := range []struct {
@@ -15,7 +21,7 @@ func TestResolveRoot(t *testing.T) {
 		token bool
 		want  Root
 	}{
-		{"flag wins", flag, "s3://env", ws, g, true, Root{Root: "file:///flag"}},
+		{"flag wins", flag, "s3://env", ws, g, true, Root{Root: flagURL}},
 		{"env beats config", Root{}, "s3://env", ws, g, true, Root{Root: "s3://env"}},
 		{"env naming the workspace root keeps its endpoint", Root{}, "s3://ws", ws, g, false, ws.Root},
 		{"workspace beats global", Root{}, "", ws, g, false, ws.Root},

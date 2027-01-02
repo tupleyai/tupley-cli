@@ -23,6 +23,7 @@ import (
 
 	"github.com/tupleyai/tupley-cli/internal/engine"
 	"github.com/tupleyai/tupley-cli/internal/flock"
+	"github.com/tupleyai/tupley-cli/internal/retryfs"
 )
 
 // ErrNotFound means the object does not exist.
@@ -63,7 +64,7 @@ func contentVersion(b []byte) string {
 }
 
 func (s fileStore) Get(_ context.Context, key string) ([]byte, string, error) {
-	b, err := os.ReadFile(s.path(key))
+	b, err := retryfs.ReadFile(s.path(key))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, "", ErrNotFound
 	}
@@ -106,7 +107,7 @@ func (s fileStore) PutIf(ctx context.Context, key string, data []byte, ifVersion
 	if err := errors.Join(err, tmp.Close()); err != nil {
 		return "", err
 	}
-	return contentVersion(data), os.Rename(tmp.Name(), p)
+	return contentVersion(data), retryfs.Rename(tmp.Name(), p)
 }
 
 func (s fileStore) List(_ context.Context, dir string) ([]string, error) {

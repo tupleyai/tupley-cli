@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 // skipped in the first search because ~/.tupley is the global configuration.
 func Find(dir, home string) string {
 	for d := dir; ; d = filepath.Dir(d) {
-		if d != home && exists(filepath.Join(config.Dir(d), "config.json")) {
+		if !sameDir(d, home) && exists(filepath.Join(config.Dir(d), "config.json")) {
 			return d
 		}
 		if d == filepath.Dir(d) {
@@ -36,6 +37,17 @@ func Find(dir, home string) string {
 			return dir
 		}
 	}
+}
+
+// sameDir compares by name, and on Windows, where a directory has many names that
+// differ in case or are short forms, by what is there.
+func sameDir(a, b string) bool {
+	if a == b || runtime.GOOS != "windows" {
+		return a == b
+	}
+	x, errA := os.Stat(a)
+	y, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(x, y)
 }
 
 func exists(p string) bool {

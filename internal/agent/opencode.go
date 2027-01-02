@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -126,9 +127,19 @@ const openCodeResume = `f=".tupley/opencode/$1.json"
 [ -f "$f" ] || { echo "tupley: $f not found; run this from the root of the restored workspace" >&2; exit 1; }
 opencode session import "$f" --directory "$PWD" && exec opencode --session "$1"`
 
+// The same for Windows. It has no double quotes, because Windows PowerShell drops them
+// when it passes the line on.
+const openCodeResumeWindows = `& { param($id) $f = '.tupley/opencode/' + $id + '.json'; ` +
+	`if (-not (Test-Path -LiteralPath $f)) { Write-Output ('tupley: ' + $f + ' not found; run this from the root of the restored workspace'); exit 1 }; ` +
+	`opencode session import $f --directory $PWD.Path; if ($LASTEXITCODE -eq 0) { opencode --session $id }; exit $LASTEXITCODE }`
+
 func (openCode) ResumeCommand(id string) []string {
 	if !validSessionID(id) {
 		return nil
+	}
+	if runtime.GOOS == "windows" {
+		// PowerShell appends what follows the command to it, so the ID is its argument.
+		return []string{"powershell", "-NoProfile", "-Command", openCodeResumeWindows, id}
 	}
 	return []string{"sh", "-c", openCodeResume, "tupley-resume", id}
 }

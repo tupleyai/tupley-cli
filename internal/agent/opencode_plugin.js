@@ -12,9 +12,12 @@ const TIMEOUT_MS = 120_000
 // This file is <workspace>/.opencode/plugins/tupley.js.
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
-function run(command, args, input, cwd) {
+// npm installs opencode as a .cmd file on Windows, which only a shell can start.
+const SHELL = process.platform === "win32"
+
+function run(command, args, input, cwd, shell = false) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, stdio: ["pipe", "pipe", "pipe"] })
+    const child = spawn(command, args, { cwd, shell, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
     const out = []
     const err = []
     const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT_MS)
@@ -33,7 +36,8 @@ function run(command, args, input, cwd) {
 
 async function exportSession(id) {
   const dir = path.join(WORKSPACE, ".tupley", "opencode")
-  const data = await run(OPENCODE, ["session", "export", id], undefined, WORKSPACE)
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("unexpected session ID") // a shell may read it
+  const data = await run(SHELL ? `"${OPENCODE}"` : OPENCODE, ["session", "export", id], undefined, WORKSPACE, SHELL)
   if (JSON.parse(data.toString())?.info?.id !== id) throw new Error("export does not contain the session")
   await mkdir(dir, { recursive: true })
   const tmp = path.join(dir, `.${id}.${process.pid}.${Date.now()}.tmp`)

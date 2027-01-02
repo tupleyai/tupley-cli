@@ -3,6 +3,8 @@ package agent
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,8 +19,18 @@ const (
 	sid  = "00893aaf-19fa-41d2-8238-13269b9b3ca0"
 	sid2 = "11111111-2222-4333-8444-555555555555"
 	sid3 = "99999999-2222-4333-8444-555555555555"
-	bin  = "/opt/my tools/tupley"
 )
+
+var bin = abs("/opt/my tools/tupley")
+
+// abs is an absolute path written the POSIX way, as the system that runs the test
+// writes it.
+func abs(p string) string {
+	if runtime.GOOS == "windows" {
+		return `C:` + filepath.FromSlash(p)
+	}
+	return p
+}
 
 // setup returns a real (symlink-free) workspace and home, with the agents'
 // location variables cleared.
@@ -87,6 +99,7 @@ func TestClaudeKey(t *testing.T) {
 		{"/tmp/😀x/项目", "-tmp---x---"},
 		{"/w/" + strings.Repeat("a", 197), "-w-" + strings.Repeat("a", 197)},
 		{"/w/" + strings.Repeat("a", 198), "-w-" + strings.Repeat("a", 197) + "-ipsd09"},
+		{`C:\Users\me\code\app`, "C--Users-me-code-app"},
 		{"/srv/" + strings.Repeat("é b.", 60), "-srv-" + (strings.Repeat("--b-", 60))[:195] + "-6md9ff"},
 	} {
 		if got := claudeKey(c.path); got != c.want {
@@ -120,14 +133,18 @@ func TestClaudeStatePathsAndRestore(t *testing.T) {
 				t.Fatalf("names = %v, want %v", got, want)
 			}
 
-			ws2, home2 := "/srv/new place", "/home/agent"
+			ws2, home2 := abs("/srv/new place"), abs("/home/agent")
+			key2 := "-srv-new-place"
+			if runtime.GOOS == "windows" {
+				key2 = "C--srv-new-place"
+			}
 			got := claudeCode{}.RestoreTargets(saved, ws2, home2)
 			wantT := map[string]string{
-				"claude-projects":             "/home/agent/.claude/projects/-srv-new-place",
-				"claude-projects.sub-pkg-api": "/home/agent/.claude/projects/-srv-new-place-pkg-api",
-				"claude-file-history." + sid:  "/home/agent/.claude/file-history/" + sid,
-				"claude-file-history." + sid2: "/home/agent/.claude/file-history/" + sid2,
-				"claude-tasks." + sid:         "/home/agent/.claude/tasks/" + sid,
+				"claude-projects":             abs("/home/agent/.claude/projects/" + key2),
+				"claude-projects.sub-pkg-api": abs("/home/agent/.claude/projects/" + key2 + "-pkg-api"),
+				"claude-file-history." + sid:  abs("/home/agent/.claude/file-history/" + sid),
+				"claude-file-history." + sid2: abs("/home/agent/.claude/file-history/" + sid2),
+				"claude-tasks." + sid:         abs("/home/agent/.claude/tasks/" + sid),
 			}
 			if !reflect.DeepEqual(got, wantT) {
 				t.Errorf("targets = %v\nwant %v", got, wantT)
@@ -184,8 +201,8 @@ func TestClaudeEnv(t *testing.T) {
 	if got := (claudeCode{}).StatePaths(ws, home)[0].Path; got != filepath.Join(home, ".claude/projects", claudeKey(ws)) {
 		t.Errorf("name must be ignored without CLAUDE_CONFIG_DIR, got %s", got)
 	}
-	t.Setenv("CLAUDE_CONFIG_DIR", "/srv/tenant-a")
-	if got := (claudeCode{}).StatePaths(ws, home)[0].Path; got != "/srv/tenant-a/projects/work" {
+	t.Setenv("CLAUDE_CONFIG_DIR", abs("/srv/tenant-a"))
+	if got := (claudeCode{}).StatePaths(ws, home)[0].Path; got != abs("/srv/tenant-a/projects/work") {
 		t.Errorf("got %s", got)
 	}
 }
@@ -238,11 +255,11 @@ func TestCodexStatePathsAndRestore(t *testing.T) {
 			if got := names(saved); !reflect.DeepEqual(got, want) {
 				t.Fatalf("names = %v\nwant %v", got, want)
 			}
-			targets := codex{}.RestoreTargets(saved, "/elsewhere", "/home/agent")
-			if got := targets[want[0]]; got != "/home/agent/.codex/sessions/2026/12/27/rollout-2026-12-27T10-00-00-"+id("0")+".jsonl" {
+			targets := codex{}.RestoreTargets(saved, abs("/elsewhere"), abs("/home/agent"))
+			if got := targets[want[0]]; got != abs("/home/agent/.codex/sessions/2026/12/27/rollout-2026-12-27T10-00-00-"+id("0")+".jsonl") {
 				t.Errorf("target = %s", got)
 			}
-			if err := CheckRestore(codex{}, saved, "/elsewhere", "/home/agent"); err != nil {
+			if err := CheckRestore(codex{}, saved, abs("/elsewhere"), abs("/home/agent")); err != nil {
 				t.Error(err)
 			}
 		})
@@ -331,7 +348,10 @@ func canonical(t *testing.T, s string) any {
 	return v
 }
 
+// The line for a POSIX shell. Its rules are the same wherever the test runs; what
+// Windows gets instead is in TestWindowsHooks.
 func TestCommandHooks(t *testing.T) {
+	setWindowsHooks(t, false)
 	for _, c := range []struct {
 		a      Adapter
 		file   string
@@ -356,7 +376,7 @@ func TestCommandHooks(t *testing.T) {
 						t.Errorf("%s has %d tupley hooks", ev, got)
 					}
 				}
-				if !strings.Contains(once, `"TUPLEY_HOOK_AGENT=`+c.a.Name()+` '/opt/my tools/tupley' save --hook >/dev/null || exit 1"`) {
+				if !strings.Contains(once, `"TUPLEY_HOOK_AGENT=`+c.a.Name()+` '`+inJSON(t, bin)+`' save --hook >/dev/null || exit 1"`) {
 					t.Errorf("command missing in %s", once)
 				}
 				if name == "existing" {
@@ -372,7 +392,7 @@ func TestCommandHooks(t *testing.T) {
 							t.Errorf("%s: user hook moved or changed", ev)
 						}
 					}
-					if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+					if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows has no such bits
 						t.Errorf("mode changed to %v", st.Mode())
 					}
 				}
@@ -383,7 +403,7 @@ func TestCommandHooks(t *testing.T) {
 					t.Errorf("second install changed the file:\n%s", again)
 				}
 				// A moved binary replaces the old entry.
-				if err := c.a.InstallHooks(ws, home, "/new/tupley"); err != nil {
+				if err := c.a.InstallHooks(ws, home, abs("/new/tupley")); err != nil {
 					t.Fatal(err)
 				}
 				if s := read(t, path); strings.Contains(s, "my tools") || tupleyCount(t, s, "Stop") != 1 {
@@ -419,6 +439,19 @@ func TestCommandHooks(t *testing.T) {
 			}
 		}
 	}
+}
+
+// setWindowsHooks says for one test for which kind of system hooks are written.
+func setWindowsHooks(t *testing.T, v bool) {
+	old := windowsHooks
+	windowsHooks = v
+	t.Cleanup(func() { windowsHooks = old })
+}
+
+// inJSON is a string as it stands between the quotes in a JSON file.
+func inJSON(t *testing.T, s string) string {
+	t.Helper()
+	return strings.Trim(strings.TrimSpace(jsonLine(t, s)), `"`)
 }
 
 func tupleyCount(t *testing.T, file, event string) int {
@@ -476,7 +509,7 @@ func TestInstallThroughSymlink(t *testing.T) {
 func TestInstallRejectsBadBinary(t *testing.T) {
 	ws, home := setup(t, "w")
 	for _, a := range All() {
-		for _, b := range []string{"", "./tupley", "bin/tupley", "/x\n/tupley"} {
+		for _, b := range []string{"", "./tupley", "bin/tupley", abs("/x\n/tupley")} {
 			if err := a.InstallHooks(ws, home, b); err == nil {
 				t.Errorf("%s accepted %q", a.Name(), b)
 			}
@@ -559,7 +592,7 @@ func TestClaudeWritten(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "t.jsonl")
 	event := func(rest string) func() bool {
 		t.Helper()
-		ev, err := claudeCode{}.ParseHook([]byte(`{"session_id":"abc","cwd":"/w","transcript_path":"` + p + `",` + rest + `}`))
+		ev, err := claudeCode{}.ParseHook([]byte(`{"session_id":"abc","cwd":"/w","transcript_path":"` + inJSON(t, p) + `",` + rest + `}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -604,7 +637,7 @@ func TestCodexWritten(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "r.jsonl")
 	event := func(rest string) func() bool {
 		t.Helper()
-		ev, err := codex{}.ParseHook([]byte(`{"session_id":"` + sid + `","cwd":"/w","transcript_path":"` + p + `",` + rest + `}`))
+		ev, err := codex{}.ParseHook([]byte(`{"session_id":"` + sid + `","cwd":"/w","transcript_path":"` + inJSON(t, p) + `",` + rest + `}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -646,6 +679,18 @@ func TestCodexTrustNotice(t *testing.T) {
 	want := `--dangerously-bypass-hook-trust|-c|projects={"` + realPath(dir) + `"={trust_level="trusted"}}|`
 	if err != nil || string(out) != want {
 		t.Errorf("got %s, %v\nwant %s", out, err, want)
+	}
+}
+
+// The form for Windows, the same wherever the test runs.
+func TestCodexTrustWindows(t *testing.T) {
+	for dir, want := range map[string]string{
+		`C:\Users\Jo Smith\app`: `"projects={'C:\Users\Jo Smith\app'={trust_level='trusted'}}"`,
+		`C:\it's`:               `'projects={"C:\\it'\''s"={trust_level="trusted"}}'`,
+	} {
+		if got := codexTrust(dir, true); got != want {
+			t.Errorf("%s: %s, want %s", dir, got, want)
+		}
 	}
 }
 
@@ -709,7 +754,7 @@ func TestOpenCodeInstall(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s := read(t, path); !strings.Contains(s, `const TUPLEY = "/opt/my tools/tupley"`) || strings.Contains(s, "__TUPLEY_BIN__") {
+	if s := read(t, path); !strings.Contains(s, `const TUPLEY = "`+inJSON(t, bin)+`"`) || strings.Contains(s, "__TUPLEY_BIN__") {
 		t.Errorf("binary path not set: %s", s)
 	}
 	if got := read(t, filepath.Join(ws, ".tupley/opencode/.gitignore")); got != "*\n" {
@@ -729,7 +774,7 @@ func TestOpenCodeInstall(t *testing.T) {
 		t.Error("removed a file that is not ours")
 	}
 	saved := a.StatePaths(ws, home)
-	if got := a.RestoreTargets(saved, "/new/ws", home)[openCodeSessions]; got != "/new/ws/.tupley/opencode" {
+	if got := a.RestoreTargets(saved, abs("/new/ws"), home)[openCodeSessions]; got != abs("/new/ws/.tupley/opencode") {
 		t.Errorf("target = %s", got)
 	}
 }
@@ -742,18 +787,77 @@ func script(t *testing.T, path, body string) {
 	}
 }
 
+// fakeHome is set for the processes of TestOpenCodePlugin on Windows, where a shell
+// script is no program: there this test binary plays tupley and opencode.
+const fakeHome = "TUPLEY_TEST_FAKE_HOME"
+
+func TestMain(m *testing.M) {
+	if home := os.Getenv(fakeHome); home != "" {
+		os.Exit(fake(home, os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func fake(home string, args []string) int {
+	record := func(name, line string) {
+		f, err := os.OpenFile(filepath.Join(home, name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			panic(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(line + "\n"); err != nil {
+			panic(err)
+		}
+	}
+	switch line := strings.Join(args, " "); {
+	case line == "save --hook":
+		b, _ := io.ReadAll(os.Stdin)
+		record("log", string(b))
+		return 2
+	case line == "session export ses_root":
+		if _, err := os.Stat(filepath.Join(home, "fail")); err == nil {
+			fmt.Fprintln(os.Stderr, "nope")
+			return 1
+		}
+		fmt.Println(`{"info":{"id":"ses_root"},"messages":[]}`)
+		return 0
+	case strings.HasPrefix(line, "session import ") || strings.HasPrefix(line, "--session "):
+		wd, _ := os.Getwd()
+		record("resume", wd+"|"+line)
+		return 0
+	}
+	return 9
+}
+
+// fakePrograms returns a tupley.exe and an opencode.cmd, which is what npm installs.
+func fakePrograms(t *testing.T, home string) (tupley, openCode string) {
+	t.Helper()
+	t.Setenv(fakeHome, home)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	openCode = filepath.Join(home, "bin", "opencode.cmd")
+	write(t, openCode, "@\""+self+"\" %*\r\n")
+	return self, openCode
+}
+
 // Runs the generated plugin under Node with a stand-in for the OpenCode API
 // and fake binaries. It checks our side of the contract, not OpenCode itself.
 func TestOpenCodePlugin(t *testing.T) {
 	node, err := exec.LookPath("node")
-	if err != nil || runtime.GOOS == "windows" {
+	if err != nil {
 		t.Skip("needs node")
 	}
 	ws, home := setup(t, "my 项目")
 	tupley, oc := filepath.Join(home, "bin/tupley"), filepath.Join(home, "bin/opencode")
 	log := filepath.Join(home, "log")
-	script(t, tupley, `[ "$*" = "save --hook" ] || exit 9; cat >> "`+log+`"; echo >> "`+log+`"; exit 2`+"\n")
-	script(t, oc, `[ "$1 $2 $3" = "session export ses_root" ] || exit 9; [ -e "`+home+`/fail" ] && { echo nope >&2; exit 1; }; echo '{"info":{"id":"ses_root"},"messages":[]}'`+"\n")
+	if runtime.GOOS == "windows" {
+		tupley, oc = fakePrograms(t, home)
+	} else {
+		script(t, tupley, `[ "$*" = "save --hook" ] || exit 9; cat >> "`+log+`"; echo >> "`+log+`"; exit 2`+"\n")
+		script(t, oc, `[ "$1 $2 $3" = "session export ses_root" ] || exit 9; [ -e "`+home+`/fail" ] && { echo nope >&2; exit 1; }; echo '{"info":{"id":"ses_root"},"messages":[]}'`+"\n")
+	}
 	if err := (openCode{}).InstallHooks(ws, home, tupley); err != nil {
 		t.Fatal(err)
 	}
@@ -801,11 +905,13 @@ await hooks["experimental.idle"]({ sessionID: "ses_root", background: [] })
 	}
 
 	// The resume command imports that export before it opens the session.
-	script(t, oc, `echo "$PWD|$*" >> "`+home+`/resume"`+"\n")
+	if runtime.GOOS != "windows" {
+		script(t, oc, `echo "$PWD|$*" >> "`+home+`/resume"`+"\n")
+	}
 	argv := openCode{}.ResumeCommand("ses_root")
 	resume := exec.Command(argv[0], argv[1:]...)
 	resume.Dir = ws
-	resume.Env = append(os.Environ(), "PATH="+filepath.Dir(oc)+":"+os.Getenv("PATH"), "PWD="+ws)
+	resume.Env = append(os.Environ(), "PATH="+filepath.Dir(oc)+string(os.PathListSeparator)+os.Getenv("PATH"), "PWD="+ws)
 	if out, err := resume.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
