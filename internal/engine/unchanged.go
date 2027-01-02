@@ -25,6 +25,7 @@ func (k *Kopia) Unchanged(ctx context.Context, id, target string, ignoreRules []
 	if !ok {
 		return false, nil
 	}
+	saved = holdable(saved, &skipped{})
 	if real, err := filepath.EvalSymlinks(target); err == nil {
 		target = real
 	}
@@ -49,7 +50,7 @@ func (k *Kopia) Unchanged(ctx context.Context, id, target string, ignoreRules []
 		var subs [][2]fs.Directory
 		err := fs.IterateEntries(ctx, disk, func(_ context.Context, now fs.Entry) error {
 			old, ok := then[now.Name()]
-			if !ok || old.Mode() != now.Mode() && !isLink(old, now) {
+			if !ok || !SameMode(old.Mode(), now.Mode()) && !isLink(old, now) {
 				return errDiffers
 			}
 			delete(then, now.Name())

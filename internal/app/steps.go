@@ -287,7 +287,7 @@ func cleanPath(p string) (string, error) {
 		return "", errors.New("the path of a file is missing")
 	case strings.ContainsRune(p, 0):
 		return "", errors.New("the path has a zero byte")
-	case path.IsAbs(clean), filepath.VolumeName(p) != "": // a drive on Windows
+	case path.IsAbs(clean), filepath.IsAbs(p):
 		return "", fmt.Errorf("%s is an absolute path; give it relative to the workspace, as `tupley review` prints it", p)
 	case slices.Contains(strings.Split(filepath.ToSlash(p), "/"), ".."):
 		return "", fmt.Errorf("%s has \"..\" in it; give the path relative to the workspace", p)

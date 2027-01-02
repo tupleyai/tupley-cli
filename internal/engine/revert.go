@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -117,6 +118,8 @@ type RevertResult struct {
 	// because a save does not capture them (ignored files, and secrets unless
 	// saves include them).
 	Kept []string
+	// NotWritten is what the snapshot has but this system cannot hold.
+	NotWritten []NotWritten
 }
 
 // diskFile is a file that Revert may replace or remove.
@@ -149,7 +152,7 @@ func treeOf(ctx context.Context, d fs.Directory) (diskTree, error) {
 }
 
 func (f diskFile) is(st os.FileInfo) bool {
-	return st.Mode() == f.mode && (st.Mode()&os.ModeSymlink != 0 || st.Size() == f.size) && st.ModTime().Equal(f.time)
+	return SameMode(st.Mode(), f.mode) && (st.Mode()&os.ModeSymlink != 0 || st.Size() == f.size) && st.ModTime().Equal(f.time)
 }
 
 // withIgnoreFiles is a directory on disk with the ignore files of a snapshot.
@@ -208,6 +211,8 @@ func (k *Kopia) Revert(ctx context.Context, id, target string, opts RevertOption
 	if !ok {
 		return res, fmt.Errorf("%s is not a directory", opts.Sub)
 	}
+	var skip skipped
+	root = holdable(root, &skip)
 	if real, err := filepath.EvalSymlinks(target); err == nil {
 		target = real
 	}
@@ -250,7 +255,7 @@ func (k *Kopia) Revert(ctx context.Context, id, target string, opts RevertOption
 		return res, err
 	}
 
-	r := &revert{ctx: ctx, target: target, now: now, folded: map[string]string{}, res: &res,
+	r := &revert{ctx: ctx, target: target, now: now, folded: map[string]string{}, res: &res, skip: &skip,
 		remove: map[string]bool{}, gone: map[string]bool{}, files: map[string]bool{}, dirs: map[string]fs.Directory{}}
 	for p := range now.files {
 		r.folded[strings.ToLower(p)] = p
@@ -259,7 +264,7 @@ func (k *Kopia) Revert(ctx context.Context, id, target string, opts RevertOption
 		return res, err
 	}
 	for p, f := range now.files {
-		if r.files[p] || r.under(p) {
+		if r.files[p] || r.under(p) || skip.has(p) {
 			continue
 		}
 		if _, ok := then.files[p]; !ok {
@@ -280,10 +285,14 @@ func (k *Kopia) Revert(ctx context.Context, id, target string, opts RevertOption
 	}
 	sort.Slice(res.Changes, func(i, j int) bool { return res.Changes[i].Path < res.Changes[j].Path })
 	sort.Strings(res.Kept)
+	res.NotWritten = skip.list()
 	if opts.DryRun {
 		return res, nil
 	}
-	return res, r.apply(then.dirs)
+	err = r.apply(then.dirs)
+	res.NotWritten = skip.list()
+	res.Changes = slices.DeleteFunc(res.Changes, func(c Change) bool { return c.Kind == Added && skip.has(c.Path) })
+	return res, err
 }
 
 type revert struct {
@@ -292,6 +301,7 @@ type revert struct {
 	now    diskTree
 	folded map[string]string // lower case -> name in now.files
 	res    *RevertResult
+	skip   *skipped
 
 	files  map[string]bool         // of the snapshot
 	dirs   map[string]fs.Directory // of the snapshot, unless they are to be left alone
@@ -463,7 +473,7 @@ func (r *revert) same(rel string, st os.FileInfo, e fs.Entry) (bool, error) {
 		b, err := e.Readlink(r.ctx)
 		return filepath.ToSlash(a) == filepath.ToSlash(b), err
 	case fs.File:
-		if st.Mode() != e.Mode() || st.Size() != e.Size() {
+		if !SameMode(st.Mode(), e.Mode()) || st.Size() != e.Size() {
 			return false, nil
 		}
 		if st.ModTime().Equal(e.ModTime()) {
@@ -536,7 +546,7 @@ func (r *revert) apply(knownDirs map[string]bool) error {
 		case errors.Is(err, os.ErrNotExist):
 			err = os.Mkdir(r.full(d), 0o700)
 			chmod = append(chmod, d)
-		case err == nil && d != "" && r.now.dirs[d] && st.Mode() != r.dirs[d].Mode():
+		case err == nil && d != "" && r.now.dirs[d] && !SameMode(st.Mode(), r.dirs[d].Mode()):
 			chmod = append(chmod, d)
 		}
 		if err != nil {
@@ -563,12 +573,12 @@ func (r *revert) apply(knownDirs map[string]bool) error {
 			}
 			switch e := w.entry.(type) {
 			case fs.Symlink:
-				errs[i] = out.CreateSymlink(r.ctx, w.rel, e)
+				errs[i] = r.skip.refused(w.rel, out.CreateSymlink(r.ctx, w.rel, e))
 			case fs.File:
 				if errs[i] = makeReplaceable(r.full(w.rel)); errs[i] != nil {
 					return
 				}
-				errs[i] = out.WriteFile(r.ctx, w.rel, e, func(int64) {})
+				errs[i] = r.skip.refused(w.rel, out.WriteFile(r.ctx, w.rel, e, func(int64) {}))
 			default:
 				errs[i] = fmt.Errorf("%s is neither a file nor a link", w.rel)
 			}

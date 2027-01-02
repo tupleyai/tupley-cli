@@ -99,6 +99,9 @@ type RestoreOptions struct {
 	// that a save would have skipped (ignored paths, secrets) are kept.
 	Prune       bool
 	IgnoreRules []string // used by Prune, same meaning as in Source
+	// NotWritten is called for what this system cannot hold, with the name of the
+	// source or the part. Everything else is restored. May be nil.
+	NotWritten func(source string, n NotWritten)
 }
 
 // Change is one file-level difference.

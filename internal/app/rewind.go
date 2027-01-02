@@ -50,6 +50,8 @@ type RewindResult struct {
 	Undone    *meta.Step      `json:"undone,omitempty"` // undo: the step that was taken back
 	Changes   []engine.Change `json:"changes"`          // what happened to the files on disk
 	Kept      []string        `json:"kept"`             // left alone, because saves do not cover them
+	// NotWritten are files of the step that the system of this machine cannot hold.
+	NotWritten []engine.NotWritten `json:"notWritten"`
 	// SecretsNotSaved are the secret files that the step did not save, so they
 	// stay as they are now. SecretsMissing are those of them that are gone.
 	SecretsNotSaved []string `json:"secretsNotSaved"`
@@ -235,7 +237,7 @@ func (a *App) planRewind(ctx context.Context, s *session, o RewindOptions, r *Re
 // step, in place. It only ever adds steps: one with the state before, and one
 // with the state after.
 func (a *App) Rewind(ctx context.Context, o RewindOptions) (r RewindResult, err error) {
-	r = RewindResult{Workspace: o.Workspace, DryRun: o.DryRun, Changes: []engine.Change{}, Kept: []string{}, Notes: []string{}, InstallCommands: [][]string{},
+	r = RewindResult{Workspace: o.Workspace, DryRun: o.DryRun, Changes: []engine.Change{}, Kept: []string{}, Notes: []string{}, InstallCommands: [][]string{}, NotWritten: []engine.NotWritten{},
 		SecretsNotSaved: []string{}, SecretsMissing: []string{}}
 	if err := a.CheckReady(o.Workspace); err != nil {
 		return r, err
@@ -295,6 +297,7 @@ func (a *App) Rewind(ctx context.Context, o RewindOptions) (r RewindResult, err 
 			return r, err
 		}
 		r.Changes, r.Kept = append(r.Changes, res.Changes...), append(r.Kept, res.Kept...)
+		r.NotWritten = append(r.NotWritten, res.NotWritten...)
 		if workspace.LinkedGit(o.Workspace) { // elsewhere .git goes back with the files
 			if r.Git = gitState(ctx, o.Workspace, plan.target); r.Git != nil && o.MoveHead {
 				r.Git.NotMoved = cannotMoveHead(ctx, o.Workspace, r.Git, plan.target)
@@ -379,6 +382,7 @@ func (a *App) rewindTo(ctx context.Context, o RewindOptions, s *session, cfg con
 		IgnoreRules: engine.DefaultIgnores, Captured: before.Snapshots[engine.WorkspaceSource], Secrets: plan.target.Secrets,
 	})
 	r.Changes, r.Kept = append([]engine.Change{}, res.Changes...), append([]string{}, res.Kept...)
+	r.NotWritten = append([]engine.NotWritten{}, res.NotWritten...)
 	if err != nil {
 		return err
 	}
@@ -530,6 +534,9 @@ func (a *App) revertCustomState(ctx context.Context, eng engine.Engine, cfg conf
 			}
 			if len(res.Kept) > 0 {
 				r.Notes = append(r.Notes, fmt.Sprintf("%d file(s) in state path %s were left alone", len(res.Kept), n))
+			}
+			for _, w := range res.NotWritten {
+				r.Notes = append(r.Notes, fmt.Sprintf("%s in state path %s was not written: %s", ShowPath(w.Path), n, w.Reason))
 			}
 			continue
 		}

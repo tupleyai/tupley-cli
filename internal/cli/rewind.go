@@ -254,6 +254,7 @@ func (r *runner) printNotes(p app.RewindResult) {
 	if len(p.Kept) > 0 {
 		fmt.Fprintf(r.out, "left alone, because Tupley does not save them now: %s\n", brief(p.Kept))
 	}
+	r.printNotWritten(r.out, p.NotWritten, p.Step)
 	if len(p.SecretsMissing) > 0 {
 		fmt.Fprintf(r.out, "not brought back, because step %d did not save secret files: %s\n", p.Step, brief(p.SecretsMissing))
 		fmt.Fprintln(r.out, "  to save them from now on: tupley init --include-secrets")

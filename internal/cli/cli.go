@@ -21,6 +21,7 @@ import (
 
 	"github.com/tupleyai/tupley-cli/internal/app"
 	"github.com/tupleyai/tupley-cli/internal/config"
+	"github.com/tupleyai/tupley-cli/internal/engine"
 	"github.com/tupleyai/tupley-cli/internal/workspace"
 )
 
@@ -509,6 +510,7 @@ func (r *runner) restoreCmd() *cobra.Command {
 			if len(res.SkippedSecrets) > 0 {
 				fmt.Fprintf(w, "not in the checkpoint, add them yourself: %s\n", brief(res.SkippedSecrets))
 			}
+			r.printNotWritten(w, res.NotWritten, res.Step)
 			if res.Hooks {
 				fmt.Fprintln(w, "installed the agent hook")
 			}
@@ -903,6 +905,21 @@ func dash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// printNotWritten names the files of a step that this system cannot hold.
+func (r *runner) printNotWritten(w io.Writer, files []engine.NotWritten, step int) {
+	if len(files) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "not written, because this system cannot hold them (step %d still has them, later saves from here will not):\n", step)
+	for i, f := range files {
+		if i == 20 {
+			fmt.Fprintf(w, "  and %d more\n", len(files)-i)
+			break
+		}
+		fmt.Fprintf(w, "  %s: %s\n", app.ShowPath(f.Path), f.Reason)
+	}
 }
 
 func brief(names []string) string {

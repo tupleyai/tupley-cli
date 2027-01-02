@@ -144,6 +144,10 @@ func (a *App) Recover(ctx context.Context, o RecoverOptions) (res RecoverResult,
 	mode := entry.Mode().Perm()
 	res.Size, res.Mode = entry.Size, fmt.Sprintf("%04o", mode)
 
+	if why := engine.BadName(res.To); why != "" {
+		return res, fmt.Errorf("nothing was written: %s cannot be a file here: %s; give it another name with --to", ShowPath(res.To), why)
+	}
+
 	root, err := os.OpenRoot(o.Workspace)
 	if err != nil {
 		return res, err
@@ -156,7 +160,7 @@ func (a *App) Recover(ctx context.Context, o RecoverOptions) (res RecoverResult,
 	res.NewDirs = append(res.NewDirs, missing...)
 	if there != nil {
 		res.Exists = true
-		if there.Mode().IsRegular() && there.Mode().Perm() == mode && there.Size() == entry.Size {
+		if there.Mode().IsRegular() && engine.SameMode(there.Mode(), entry.Mode()) && there.Size() == entry.Size {
 			if res.SameContent, err = sameContent(ctx, root, res.To, entry); err != nil {
 				return res, err
 			}

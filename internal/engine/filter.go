@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -41,15 +42,24 @@ type filterDir struct {
 	rel     string
 	secrets func(rel string)       // called for each hidden secret; nil shows secrets
 	exclude func(name string) bool // may be nil
+	last    fs.Entry               // of the last step, for the modes on Windows; may be nil
 }
 
-func (d *filterDir) wrap(e fs.Entry) (fs.Entry, bool) {
+// Mode implements fs.Entry.
+func (d *filterDir) Mode() os.FileMode {
+	if runtime.GOOS == "windows" {
+		return modeFromWindows(d.Directory.Mode(), d.last)
+	}
+	return d.Directory.Mode()
+}
+
+func (d *filterDir) wrap(e, last fs.Entry) (fs.Entry, bool) {
 	if e.Name() == LocalDir {
 		return nil, false
 	}
 	rel := path.Join(d.rel, e.Name())
 	if dir, ok := e.(fs.Directory); ok {
-		return &filterDir{dir, rel, d.secrets, d.exclude}, true
+		return &filterDir{dir, rel, d.secrets, d.exclude, last}, true
 	}
 	if d.exclude != nil && d.exclude(e.Name()) {
 		return nil, false
@@ -58,19 +68,15 @@ func (d *filterDir) wrap(e fs.Entry) (fs.Entry, bool) {
 		d.secrets(rel)
 		return nil, false
 	}
-	if l, ok := e.(fs.Symlink); ok && runtime.GOOS == "windows" {
-		return slashLink{l}, true
+	if runtime.GOOS == "windows" {
+		switch e := e.(type) {
+		case fs.Symlink:
+			return modeLink{e, modeFromWindows(e.Mode(), last)}, true
+		case fs.File:
+			return modeFile{e, modeFromWindows(e.Mode(), last)}, true
+		}
 	}
 	return e, true
-}
-
-// slashLink is a symlink on Windows, which keeps its target with backslashes. A step
-// has the target with slashes, so that it also works when restored on another system.
-type slashLink struct{ fs.Symlink }
-
-func (l slashLink) Readlink(ctx context.Context) (string, error) {
-	to, err := l.Symlink.Readlink(ctx)
-	return filepath.ToSlash(to), err
 }
 
 func (d *filterDir) Child(ctx context.Context, name string) (fs.Entry, error) {
@@ -78,7 +84,13 @@ func (d *filterDir) Child(ctx context.Context, name string) (fs.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if w, ok := d.wrap(e); ok {
+	var last fs.Entry
+	if l, ok := d.last.(fs.Directory); ok {
+		if last, err = l.Child(ctx, name); err != nil {
+			last = nil
+		}
+	}
+	if w, ok := d.wrap(e, last); ok {
 		return w, nil
 	}
 	return nil, fs.ErrEntryNotFound
@@ -89,12 +101,19 @@ func (d *filterDir) Iterate(ctx context.Context) (fs.DirectoryIterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &filterIter{it, d}, nil
+	var last map[string]fs.Entry
+	if l, ok := d.last.(fs.Directory); ok {
+		if last, err = children(ctx, l); err != nil {
+			last = nil // only the modes of files that Windows did not make
+		}
+	}
+	return &filterIter{it, d, last}, nil
 }
 
 type filterIter struct {
 	fs.DirectoryIterator
-	d *filterDir
+	d    *filterDir
+	last map[string]fs.Entry
 }
 
 func (i *filterIter) Next(ctx context.Context) (fs.Entry, error) {
@@ -103,7 +122,7 @@ func (i *filterIter) Next(ctx context.Context) (fs.Entry, error) {
 		if e == nil || err != nil {
 			return nil, err
 		}
-		if w, ok := i.d.wrap(e); ok {
+		if w, ok := i.d.wrap(e, i.last[e.Name()]); ok {
 			return w, nil
 		}
 	}
@@ -166,8 +185,8 @@ func openSource(p string) (fs.Entry, error) {
 	return localfs.NewEntry(real)
 }
 
-// sourceEntry builds the filtered tree of a source.
-func sourceEntry(src Source, secret func(rel string)) (fs.Entry, error) {
+// sourceEntry builds the filtered tree of a source. Last is that of the last step, or nil.
+func sourceEntry(ctx context.Context, src Source, secret func(rel string), last fs.Entry) (fs.Entry, error) {
 	if src.Parts == nil {
 		e, err := openSource(src.Path)
 		if err != nil {
@@ -177,9 +196,13 @@ func sourceEntry(src Source, secret func(rel string)) (fs.Entry, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s is not a directory", src.Path)
 		}
-		return &filterDir{Directory: dir, secrets: secret}, nil
+		return &filterDir{Directory: dir, secrets: secret, last: last}, nil
 	}
 	var parts []fs.Entry
+	then := map[string]fs.Entry{}
+	if d, ok := last.(fs.Directory); ok {
+		then, _ = children(ctx, d)
+	}
 	for _, p := range src.Parts {
 		e, err := openSource(p.Path)
 		if err != nil {
@@ -187,12 +210,15 @@ func sourceEntry(src Source, secret func(rel string)) (fs.Entry, error) {
 		}
 		switch e := e.(type) {
 		case fs.Directory:
-			f := &filterDir{Directory: e, exclude: p.Exclude}
+			f := &filterDir{Directory: e, exclude: p.Exclude, last: then[p.Name]}
 			if secret != nil {
 				f.secrets = func(rel string) { secret(p.Name + ":" + rel) }
 			}
 			parts = append(parts, namedDir{f, p.Name})
 		case fs.File:
+			if runtime.GOOS == "windows" {
+				e = modeFile{e, modeFromWindows(e.Mode(), then[p.Name])}
+			}
 			parts = append(parts, namedFile{e, p.Name})
 		default:
 			return nil, fmt.Errorf("%s is neither a file nor a directory", p.Path)

@@ -30,6 +30,79 @@ jobs:
       - if: runner.os == 'Windows'
         run: go build -o bin/tupley.exe ./cmd/tupley && bin/tupley.exe version
 
+  # A session that moves between systems: saved on one, restored and continued on the
+  # other, and restored again on the first. The last job needs what the second added.
+  cross-first:
+    name: steps across systems, saved on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: mkdir cross && TUPLEY_TEST_CROSS="$PWD/cross" go test -v -count=1 -run TestCrossFirst ./internal/cli
+      - run: tar -cf cross.tar cross
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-first-${{ matrix.os }}
+          path: cross.tar
+
+  cross-second:
+    name: steps across systems, ${{ matrix.from }} to ${{ matrix.os }}
+    needs: cross-first
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {from: ubuntu-latest, os: windows-latest}
+          - {from: windows-latest, os: ubuntu-latest}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-first-${{ matrix.from }}
+      - run: tar -xf cross.tar && TUPLEY_TEST_CROSS="$PWD/cross" go test -v -count=1 -run TestCrossSecond ./internal/cli
+      - run: tar -cf cross.tar cross
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-second-${{ matrix.from }}
+          path: cross.tar
+
+  cross-third:
+    name: steps across systems, back on ${{ matrix.os }}
+    needs: cross-second
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-second-${{ matrix.os }}
+      - run: tar -xf cross.tar && TUPLEY_TEST_CROSS="$PWD/cross" go test -v -count=1 -run TestCrossThird ./internal/cli
+
   sandbox:
     name: Linux containers (undo, then restore in another one)
     runs-on: ubuntu-latest

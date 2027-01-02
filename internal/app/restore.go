@@ -37,18 +37,21 @@ type RestoreOptions struct {
 
 // RestoreResult says what restore did.
 type RestoreResult struct {
-	Session         string            `json:"session"`
-	Step            int               `json:"step"`
-	HeadStep        int               `json:"headStep"`
-	Workspace       string            `json:"workspace"`
-	StatePaths      map[string]string `json:"statePaths"`
-	Agent           string            `json:"agent"`
-	SkippedSecrets  []string          `json:"skippedSecrets"` // were not in the checkpoint
-	InstallCommands [][]string        `json:"installCommands"`
-	Installed       bool              `json:"installed"`
-	Hooks           bool              `json:"hooksInstalled"`
-	HookNotice      string            `json:"hookNotice,omitempty"`
-	ResumeCommand   []string          `json:"resumeCommand"`
+	Session        string            `json:"session"`
+	Step           int               `json:"step"`
+	HeadStep       int               `json:"headStep"`
+	Workspace      string            `json:"workspace"`
+	StatePaths     map[string]string `json:"statePaths"`
+	Agent          string            `json:"agent"`
+	SkippedSecrets []string          `json:"skippedSecrets"` // were not in the checkpoint
+	// NotWritten are files that the system of this machine cannot hold; in a state
+	// path they are "part:path".
+	NotWritten      []engine.NotWritten `json:"notWritten"`
+	InstallCommands [][]string          `json:"installCommands"`
+	Installed       bool                `json:"installed"`
+	Hooks           bool                `json:"hooksInstalled"`
+	HookNotice      string              `json:"hookNotice,omitempty"`
+	ResumeCommand   []string            `json:"resumeCommand"`
 	// ConversationNote is set when the conversation does not end exactly at the
 	// step.
 	ConversationNote string `json:"conversationNote,omitempty"`
@@ -82,7 +85,7 @@ func pickStep(ctx context.Context, s *session, n int) (meta.Step, knownHead, err
 
 // Restore puts one step on disk and makes the workspace the session's writer.
 func (a *App) Restore(ctx context.Context, o RestoreOptions) (RestoreResult, error) {
-	r := RestoreResult{Session: o.Session, Workspace: o.Workspace, StatePaths: map[string]string{}}
+	r := RestoreResult{Session: o.Session, Workspace: o.Workspace, StatePaths: map[string]string{}, NotWritten: []engine.NotWritten{}}
 	if realPath(o.Workspace) == realPath(a.Home) {
 		return r, errors.New("refusing to restore into the home directory; use --workspace")
 	}
@@ -188,6 +191,12 @@ func (a *App) Restore(ctx context.Context, o RestoreOptions) (RestoreResult, err
 		opts := engine.RestoreOptions{}
 		if src == engine.WorkspaceSource {
 			opts = engine.RestoreOptions{Prune: o.Force, IgnoreRules: engine.DefaultIgnores}
+		}
+		opts.NotWritten = func(part string, n engine.NotWritten) {
+			if src != engine.WorkspaceSource {
+				n.Path = part + ":" + n.Path
+			}
+			r.NotWritten = append(r.NotWritten, n)
 		}
 		if err := eng.Restore(ctx, id, targets, opts); err != nil {
 			return r, err

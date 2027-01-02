@@ -170,16 +170,22 @@ func (k *Kopia) Save(ctx context.Context, sources []Source, opts SaveOptions) (S
 			if src.IncludeSecrets {
 				hide = nil
 			}
-			entry, err := sourceEntry(src, hide)
-			if err != nil {
-				return fmt.Errorf("%w: source %s: %w", ErrSource, src.Name, err)
-			}
 			var prev []*snapshot.Manifest
+			var last fs.Entry
 			if id := opts.Previous[src.Name]; id != "" {
 				// Only a speed-up: without it every file is read again.
 				if m, err := snapshot.LoadSnapshot(ctx, w, manifest.ID(id)); err == nil {
 					prev = append(prev, m)
+					if runtime.GOOS == "windows" {
+						if last, err = snapshotfs.SnapshotRoot(w, m); err != nil {
+							last = nil
+						}
+					}
 				}
+			}
+			entry, err := sourceEntry(ctx, src, hide, last)
+			if err != nil {
+				return fmt.Errorf("%w: source %s: %w", ErrSource, src.Name, err)
 			}
 			id, err := k.upload(ctx, w, src.Name, entry, policyTree(src.IgnoreRules), prev, false)
 			if err != nil {
@@ -330,6 +336,10 @@ func (k *Kopia) restoreEntry(ctx context.Context, root fs.Entry, name, target st
 			return err
 		}
 	}
+	var skip skipped
+	if d, ok := root.(fs.Directory); ok {
+		root = holdable(d, &skip)
+	}
 	files := map[string]bool{}
 	if err := clearConflicts(ctx, root, target, "", opts.Prune, files); err != nil {
 		return err
@@ -347,7 +357,7 @@ func (k *Kopia) restoreEntry(ctx context.Context, root fs.Entry, name, target st
 		WriteFilesAtomically: true,
 		// User IDs mean nothing on another machine.
 		SkipOwners: true,
-	}, root: root}
+	}, root: root, skip: &skip}
 	out.create = *out.FilesystemOutput
 	out.create.WriteFilesAtomically = false
 	if err := errors.Join(out.Init(ctx), out.create.Init(ctx)); err != nil {
@@ -366,6 +376,11 @@ func (k *Kopia) restoreEntry(ctx context.Context, root fs.Entry, name, target st
 	}
 	if err != nil {
 		return fmt.Errorf("restore %s: %w", name, err)
+	}
+	if opts.NotWritten != nil {
+		for _, n := range skip.list() {
+			opts.NotWritten(name, n)
+		}
 	}
 
 	if opts.Prune {
@@ -387,17 +402,22 @@ type output struct {
 	*restore.FilesystemOutput
 	create restore.FilesystemOutput
 	root   fs.Entry // what is restored
+	skip   *skipped
 }
 
 // WriteFile implements restore.Output.
 func (o *output) WriteFile(ctx context.Context, rel string, f fs.File, cb restore.FileWriteProgress) error {
+	return o.skip.refused(rel, o.writeFile(ctx, rel, f, cb))
+}
+
+func (o *output) writeFile(ctx context.Context, rel string, f fs.File, cb restore.FileWriteProgress) error {
 	st, err := os.Lstat(filepath.Join(o.TargetPath, filepath.FromSlash(rel)))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return o.create.WriteFile(ctx, rel, f, cb)
 	case err != nil:
 		return err
-	case st.Mode() == f.Mode() && st.Size() == f.Size() && st.ModTime().Equal(f.ModTime()):
+	case SameMode(st.Mode(), f.Mode()) && st.Size() == f.Size() && st.ModTime().Equal(f.ModTime()):
 		return nil // unchanged, by the rule Save uses as well
 	}
 	if err := makeReplaceable(filepath.Join(o.TargetPath, filepath.FromSlash(rel))); err != nil {
@@ -425,7 +445,7 @@ func (o *output) CreateSymlink(ctx context.Context, rel string, e fs.Symlink) er
 	link := *o.FilesystemOutput
 	link.SkipTimes = true
 	if err := link.CreateSymlink(ctx, rel, e); err != nil {
-		return err
+		return o.skip.refused(rel, err)
 	}
 	return setLinkTime(filepath.Join(o.TargetPath, filepath.FromSlash(rel)), e.ModTime())
 }
