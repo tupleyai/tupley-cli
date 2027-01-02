@@ -282,7 +282,7 @@ func sortedKeys[V any](m map[string]V) []string {
 func overlaps(a, b string) bool {
 	in := func(root, p string) bool {
 		rel, err := filepath.Rel(root, p)
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 	}
 	return in(a, b) || in(b, a)
 }

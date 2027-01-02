@@ -34,18 +34,26 @@ type Location struct {
 	conn *connection
 }
 
-// ParseLocation parses file:///abs/path or s3://bucket/prefix.
+// ParseLocation parses file:///abs/path or s3://bucket/prefix. An absolute path of
+// this system is a directory too: on Windows that is C:\dir, which is no URL.
 func ParseLocation(raw, endpoint, region string) (Location, error) {
+	if filepath.IsAbs(raw) {
+		return Location{Dir: filepath.Clean(raw)}, nil
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return Location{}, fmt.Errorf("invalid location %q: %w", raw, err)
 	}
 	switch u.Scheme {
 	case "file":
-		if u.Host != "" || !filepath.IsAbs(u.Path) {
+		dir := u.Path
+		if filepath.Separator != '/' && filepath.VolumeName(strings.TrimPrefix(dir, "/")) != "" {
+			dir = dir[1:] // file:///C:/dir
+		}
+		if dir = filepath.FromSlash(dir); u.Host != "" || !filepath.IsAbs(dir) {
 			return Location{}, fmt.Errorf("invalid location %q: want file:///absolute/path", raw)
 		}
-		return Location{Dir: filepath.Clean(u.Path)}, nil
+		return Location{Dir: filepath.Clean(dir)}, nil
 	case "s3":
 		if u.Host == "" {
 			return Location{}, fmt.Errorf("invalid location %q: want s3://bucket/prefix", raw)
@@ -61,9 +69,14 @@ func ParseLocation(raw, endpoint, region string) (Location, error) {
 	return Location{}, fmt.Errorf("invalid location %q: want file:///path or s3://bucket/prefix", raw)
 }
 
-// FileURL returns the file:// form of an absolute path.
+// FileURL returns the file:// form of an absolute path. A Windows path gets the
+// slash a URL needs before the drive: file:///C:/dir.
 func FileURL(dir string) string {
-	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(dir)}).String()
+	p := filepath.ToSlash(dir)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
 }
 
 // IsS3 reports whether the location is a bucket.

@@ -2,7 +2,6 @@ package cli_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -13,19 +12,42 @@ import (
 func (p *place) stopAsInstalled() string {
 	p.t.Helper()
 	var f struct {
-		Hooks map[string][]struct{ Hooks []struct{ Command string } }
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string
+				Args    []string
+			}
+		}
 	}
 	if err := json.Unmarshal([]byte(read(p.t, p.path(".claude/settings.local.json"))), &f); err != nil {
 		p.t.Fatal(err)
 	}
-	cmd := exec.Command("sh", "-c", f.Hooks["Stop"][0].Hooks[0].Command)
+	h := f.Hooks["Stop"][0].Hooks[0]
+	cmd := exec.Command("sh", "-c", h.Command)
+	if h.Args != nil { // no shell: the agent starts the program itself
+		cmd = exec.Command(h.Command, h.Args...)
+	}
 	cmd.Dir = p.ws
-	cmd.Env = append([]string{"HOME=" + p.m.home, "PATH=" + systemPath}, p.m.env...)
-	cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"session_id":"%s","transcript_path":"%s","cwd":"%s","hook_event_name":"Stop"}`, p.k.id, p.k.file, p.ws))
+	cmd.Env = append(append(homeEnv(p.m.home), "PATH="+systemPath), p.m.env...)
+	cmd.Stdin = strings.NewReader(p.stopPayload())
 	out, err := cmd.Output()
 	if err != nil {
 		p.t.Fatal(err)
 	}
+	return p.systemMessage(out)
+}
+
+func (p *place) stopPayload() string {
+	b, err := json.Marshal(map[string]string{"session_id": p.k.id, "transcript_path": p.k.file, "cwd": p.ws, "hook_event_name": "Stop"})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return string(b)
+}
+
+// systemMessage returns the one line in what the agent reads from a hook.
+func (p *place) systemMessage(out []byte) string {
+	p.t.Helper()
 	if len(out) == 0 {
 		return ""
 	}
@@ -34,6 +56,36 @@ func (p *place) stopAsInstalled() string {
 		p.t.Fatalf("%v: the agent reads %q", err, out)
 	}
 	return msg["systemMessage"]
+}
+
+// A hook that no shell reads cannot open a descriptor. It asks with flags, and the
+// line is the only thing on stdout. This is how hooks are written on Windows.
+func TestAlertWithFlags(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, map[string]string{"README.md": "hi", ".gitignore": "notes/\n"})
+	p.git("add", ".")
+	p.git("commit", "-q", "-m", "all")
+	p.write("notes/a.md", "a")
+	p.write("notes/b.md", "b")
+	p.init()
+	stop := func(args ...string) string {
+		t.Helper()
+		r := p.m.exec(p.ws, p.stopPayload(), append([]string{"save", "--hook", "--from", "claude-code"}, args...)...)
+		if r.code != 0 || r.err != "" {
+			t.Fatalf("hook: %+v", r)
+		}
+		return p.systemMessage([]byte(r.out))
+	}
+	p.k.prompt("a")
+	p.k.full("toolu_a", func() { p.rm("notes/a.md") })
+	if got := stop("--alert"); !strings.Contains(got, "1 file that is not in Git disappeared during this turn: notes/a.md.") {
+		t.Errorf("with --alert: %q", got)
+	}
+	p.k.prompt("b")
+	p.k.full("toolu_b", func() { p.rm("notes/b.md") })
+	if got := stop(); got != "" {
+		t.Errorf("without --alert stdout must stay empty: %q", got)
+	}
 }
 
 func TestAlert(t *testing.T) {

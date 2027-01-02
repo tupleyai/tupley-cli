@@ -243,8 +243,13 @@ func ResolveRoot(flag Root, w Workspace, g Global, hasToken bool) (Root, error) 
 	default:
 		return r, ErrNoStorage
 	}
-	if strings.HasPrefix(r.Root, "/") {
-		r.Root = "file://" + r.Root
+	if filepath.IsAbs(r.Root) {
+		// A URL path starts with a slash, which a Windows path with a drive does not.
+		p := filepath.ToSlash(r.Root)
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		r.Root = "file://" + p
 	}
 	if flag.Endpoint != "" {
 		r.Endpoint = flag.Endpoint

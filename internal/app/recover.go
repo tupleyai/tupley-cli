@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -104,7 +105,7 @@ func (a *App) Recover(ctx context.Context, o RecoverOptions) (res RecoverResult,
 		if res.To, err = cleanPath(o.To); err != nil {
 			return res, err
 		}
-		if strings.HasSuffix(o.To, "/") {
+		if strings.HasSuffix(o.To, "/") || strings.HasSuffix(o.To, string(filepath.Separator)) {
 			res.To = path.Join(res.To, path.Base(res.Path))
 		}
 	}
