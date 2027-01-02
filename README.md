@@ -229,9 +229,12 @@ of ours: the tests on every change (see [What is tested](#what-is-tested)); on
 checksum, a missing one and a server that is down; and on the same day the real
 programs of Claude Code 2.1.358 and Codex CLI 0.180.0, both against **a scripted server
 in place of the model**, with the same session as on macOS: five commands, then undo and
-rewind to each step, a resume each time, the step before a prompt and the alert. Not run
-on Windows: a real model, the arm64 build, OpenCode, a real bucket and the live Tupley
-Cloud (the tests use stand-ins for both there, as elsewhere).
+rewind to each step, a resume each time, the step before a prompt and the alert. The
+released v0.4.0 was then installed with the command above on Windows Server 2025
+(x86-64) and on Windows 11 (arm64), and `init`, `save`, `review` and `undo` brought a
+deleted file back on both. That is all the arm64 build has been through: the tests do
+not run there. Not run on Windows: a real model, OpenCode, a real bucket and the live
+Tupley Cloud (the tests use stand-ins for both there, as elsewhere).
 
 ## Build
 
