@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tupleyai/tupley-cli/internal/meta"
 )
@@ -56,6 +58,23 @@ type model struct {
 	// tools the names that the agent offered last.
 	shell string
 	tools []string
+	// arrived is closed when a request with HOLD-ON comes in, which then waits for
+	// release. Once only: later requests have that prompt in their history.
+	arrived, release chan struct{}
+}
+
+// hold keeps the agent waiting for its model, so that it can be looked at while it runs.
+func (m *model) hold(body string) {
+	m.mu.Lock()
+	arrived, release := m.arrived, m.release
+	if arrived == nil || !strings.Contains(body, "HOLD-ON") {
+		m.mu.Unlock()
+		return
+	}
+	m.arrived = nil
+	m.mu.Unlock()
+	close(arrived)
+	<-release
 }
 
 func (m *model) round(body string, r *http.Request) (n int) {
@@ -105,6 +124,7 @@ func (m *model) claude(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"input_tokens":10}`)
 		return
 	}
+	m.hold(string(b))
 	var req struct {
 		Model string
 		Tools []struct{ Name string }
@@ -151,6 +171,7 @@ func (m *model) codex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	m.hold(string(b))
 	item := obj{"type": "message", "id": "msg_1", "role": "assistant", "content": []any{obj{"type": "output_text", "text": "All done.", "annotations": []any{}}}}
 	if n := m.round(string(b), r); commands(n) != nil {
 		js := ""
@@ -200,8 +221,7 @@ func TestRealAgent(t *testing.T) {
 			}
 			m.ok(ws, "init", "--agent", agent)
 			start := files(t, ws)
-			run := func(prompt, resume string, more ...string) string {
-				t.Helper()
+			command := func(prompt, resume string, more ...string) *exec.Cmd {
 				args := append([]string{"-p", prompt, "--model", "claude-sonnet-4-5", "--allowedTools", "Bash"}, more...)
 				if resume != "" {
 					args = append(args, "--resume", resume)
@@ -223,7 +243,11 @@ func TestRealAgent(t *testing.T) {
 					}
 				}
 				cmd.Env = append(append(cmd.Env, homeEnv(m.home)...), m.env...)
-				out, err := cmd.CombinedOutput()
+				return cmd
+			}
+			run := func(prompt, resume string, more ...string) string {
+				t.Helper()
+				out, err := command(prompt, resume, more...).CombinedOutput()
 				if err != nil {
 					t.Fatalf("%s: %v\n%s", program, err, out)
 				}
@@ -315,6 +339,40 @@ func TestRealAgent(t *testing.T) {
 			m.ok(ws, "hooks", "install", "--agent", agent, "--alert")
 			if on, next := alerts("CLEAN-UP please"), alerts("NO-TOOLS: go on"); off != 0 || on != 1 || next != 0 {
 				t.Errorf("%d alerts while off, %d for the turn that deleted a file, %d for the next one", off, on, next)
+			}
+
+			// While the real program waits for its model, undo sees it and refuses.
+			arrived, release := make(chan struct{}), make(chan struct{})
+			mod.mu.Lock()
+			mod.arrived, mod.release = arrived, release
+			mod.mu.Unlock()
+			waiting := command("NO-TOOLS HOLD-ON: go on", id)
+			var output bytes.Buffer
+			waiting.Stdout, waiting.Stderr = &output, &output
+			if err := waiting.Start(); err != nil {
+				t.Fatal(err)
+			}
+			exited := make(chan error, 1)
+			go func() { exited <- waiting.Wait() }()
+			name := strings.TrimSuffix(agent, "-code")
+			select {
+			case <-arrived:
+				before := files(t, ws)
+				r := m.exec(ws, "", "undo", "--yes")
+				t.Logf("undo while %s runs: exit %d: %s", name, r.code, strings.TrimSpace(r.err))
+				if r.code != 1 || !strings.Contains(r.err, name+" (process ") {
+					t.Errorf("undo did not see the running %s: %+v", name, r)
+				}
+				sameTree(t, "a refused undo", files(t, ws), before)
+			case err := <-exited:
+				t.Errorf("%s ended before it asked its model: %v\n%s", program, err, output.String())
+				exited <- err
+			case <-time.After(2 * time.Minute):
+				t.Errorf("%s did not ask its model", program)
+			}
+			close(release)
+			if err := <-exited; err != nil {
+				t.Errorf("%s: %v\n%s", program, err, output.String())
 			}
 		})
 	}
