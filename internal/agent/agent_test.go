@@ -501,7 +501,7 @@ func TestInstallThroughSymlink(t *testing.T) {
 	if err := (claudeCode{}).InstallHooks(ws, home, bin); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := os.Lstat(path); st.Mode()&os.ModeSymlink == 0 || !strings.Contains(read(t, real), "save --hook") {
+	if st, _ := os.Lstat(path); st.Mode()&os.ModeSymlink == 0 || tupleyCount(t, read(t, real), "Stop") != 1 {
 		t.Error("symlink was replaced")
 	}
 }

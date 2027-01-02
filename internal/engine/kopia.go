@@ -409,18 +409,25 @@ func (o *output) WriteFile(ctx context.Context, rel string, f fs.File, cb restor
 // CreateSymlink implements restore.Output. Windows has one kind of link for files and
 // one for directories, and Go chooses by what is there, so a directory comes first.
 func (o *output) CreateSymlink(ctx context.Context, rel string, e fs.Symlink) error {
-	if runtime.GOOS == "windows" {
-		to, err := e.Readlink(ctx)
-		if err != nil {
+	if runtime.GOOS != "windows" {
+		return o.FilesystemOutput.CreateSymlink(ctx, rel, e)
+	}
+	to, err := e.Readlink(ctx)
+	if err != nil {
+		return err
+	}
+	if dir := path.Join(path.Dir(rel), filepath.ToSlash(to)); snapshotHasDir(ctx, o.root, dir) {
+		if err := os.MkdirAll(filepath.Join(o.TargetPath, filepath.FromSlash(dir)), 0o700); err != nil {
 			return err
 		}
-		if dir := path.Join(path.Dir(rel), filepath.ToSlash(to)); snapshotHasDir(ctx, o.root, dir) {
-			if err := os.MkdirAll(filepath.Join(o.TargetPath, filepath.FromSlash(dir)), 0o700); err != nil {
-				return err
-			}
-		}
 	}
-	return o.FilesystemOutput.CreateSymlink(ctx, rel, e)
+	// Kopia cannot set the time of a link to a directory.
+	link := *o.FilesystemOutput
+	link.SkipTimes = true
+	if err := link.CreateSymlink(ctx, rel, e); err != nil {
+		return err
+	}
+	return setLinkTime(filepath.Join(o.TargetPath, filepath.FromSlash(rel)), e.ModTime())
 }
 
 // makeReplaceable prepares a file for a rename over it, which Windows refuses if the

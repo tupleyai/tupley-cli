@@ -250,7 +250,11 @@ func TestUndo(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("%+v", r)
 			}
-			for _, want := range []string{"rewound to step 2: 6 files changed, conversation at step 2", "tupley rewind 4", "saved as step 5", agentID} {
+			changed := 6
+			if runtime.GOOS == "windows" { // has no executable bit, so run.sh is the same
+				changed = 5
+			}
+			for _, want := range []string{fmt.Sprintf("rewound to step 2: %d files changed, conversation at step 2", changed), "tupley rewind 4", "saved as step 5", agentID} {
 				if !strings.Contains(r.out, want) {
 					t.Errorf("undo does not say %q:\n%s", want, r.out)
 				}
